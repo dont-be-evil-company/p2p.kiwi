@@ -42,10 +42,47 @@ require_sidecar_binary() {
 
 update_package_json_version
 
+# Git bash does not treat a freshly extracted odin.exe as executable, and
+# current Windows archives place it in dist/ rather than the install root.
+resolve_odin() {
+  local candidate="${1:-}"
+  local dir try
+  if [[ -n "$candidate" ]]; then
+    if command -v cygpath >/dev/null 2>&1 && [[ "$candidate" == *[\\]* ]]; then
+      candidate="$(cygpath -u "$candidate")"
+    fi
+    dir="$(dirname "$candidate")"
+    for try in "$candidate" "${candidate}.exe" "$dir/odin.exe" "$dir/dist/odin.exe"; do
+      if [[ -f "$try" ]]; then
+        chmod +x "$try" 2>/dev/null || true
+        echo "$try"
+        return 0
+      fi
+    done
+  fi
+  if command -v mise >/dev/null 2>&1; then
+    local located
+    located="$(mise which odin 2>/dev/null | tr -d '\r' | tail -n 1 || true)"
+    if [[ -n "$located" && "$located" != "$candidate" ]]; then
+      resolve_odin "$located"
+      return
+    fi
+  fi
+  if command -v odin >/dev/null 2>&1; then
+    command -v odin
+    return 0
+  fi
+  if command -v odin.exe >/dev/null 2>&1; then
+    command -v odin.exe
+    return 0
+  fi
+  return 1
+}
+
 build_sidecar() {
   mkdir -p native/overlay-sidecar/dist
-  local odin="${ODIN:-odin}"
-  if ! command -v "$odin" >/dev/null 2>&1 && [[ ! -x "$odin" ]]; then
+  local odin
+  if ! odin="$(resolve_odin "${ODIN:-}")"; then
     echo "Error: odin compiler not found; native sidecar is required for this platform" >&2
     exit 1
   fi

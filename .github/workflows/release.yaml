@@ -153,9 +153,9 @@ jobs:
       - name: Build Windows
         shell: bash
         run: |
-          ODIN_ROOT="$(cygpath -u "$(mise where odin)")"
-          export ODIN="$ODIN_ROOT/odin.exe"
-          export PATH="$ODIN_ROOT:$PATH"
+          ODIN_WIN="$(mise which odin | tr -d '\r' | tail -n 1)"
+          export ODIN="$(cygpath -u "$ODIN_WIN")"
+          export PATH="$(dirname "$ODIN"):$PATH"
           make windows
         env:
           VERSION: ${{ env.VERSION }}

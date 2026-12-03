@@ -7,7 +7,9 @@ BIN_NAME="${SIDECAR_BIN_NAME:-p2p-kiwi-sidecar}"
 mkdir -p "$OUT_DIR"
 
 ODIN="${ODIN:-odin}"
-if ! command -v "$ODIN" >/dev/null 2>&1; then
+if [[ -f "$ODIN" ]]; then
+  chmod +x "$ODIN" 2>/dev/null || true
+elif ! command -v "$ODIN" >/dev/null 2>&1; then
   echo "odin compiler not found" >&2
   exit 1
 fi
