@@ -216,7 +216,7 @@ describe('controlProtocol', () => {
         backgroundColor: '#fff',
         crypto: {
           e2eeProtocol: 'mls-v1',
-          protocolVersion: 1,
+          protocolVersion: 2,
           mediaE2EE: ['sframe-rfc9605'],
           fingerprint: 'abc',
           joinAuth: 'auth',
@@ -236,9 +236,24 @@ describe('controlProtocol', () => {
         seq: 1,
         iv: 'aa',
         ciphertext: 'bb',
+        sig: 'c2ln',
       }),
     )
     expect(e2ee?.t).toBe('e2ee')
+    expect(
+      parseControlMessage(
+        JSON.stringify({
+          t: 'e2ee',
+          v: 1,
+          epoch: 1,
+          sender: 'a',
+          domain: 'chat',
+          seq: 1,
+          iv: 'aa',
+          ciphertext: 'bb',
+        }),
+      ),
+    ).toBeNull()
   })
 
   it('rejects silent-downgrade hello crypto and unknown e2ee domains', () => {

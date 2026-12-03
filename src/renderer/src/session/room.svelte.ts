@@ -61,6 +61,7 @@ import { AdaptiveController, SpeechActivity, initialCpuGuard, stepCpuGuard } fro
 import type { CpuGuardState } from './adaptive'
 import {
   answersMatchOffer,
+  authorizeControl,
   canStartKick,
   canStartVote,
   castVote,
@@ -73,6 +74,7 @@ import {
   startVote,
   uniquePeersById,
   voteOutcome,
+  type ControlAuthContext,
   type SessionEndedReason,
   type VoteKind,
   type VoteState,
@@ -98,10 +100,20 @@ import {
   shouldPrepareJoinerCrypto,
 } from './e2eePolicy'
 import { debugLog, summarizePc, summarizeSdp } from '../debugLog.svelte'
-import { RoomCrypto, type DeviceIdentity, type VerificationInfo } from '../crypto/roomCrypto'
+import {
+  RoomCrypto,
+  type DeviceIdentity,
+  type HandshakeAccept,
+  type VerificationInfo,
+} from '../crypto/roomCrypto'
 import { MediaE2EE } from '../crypto/mediaE2ee'
 import { supportsEncodedTransform } from '../crypto/sframe'
-import { defaultCryptoCapabilities, fromBase64Url, toBase64Url } from '../crypto/constants'
+import {
+  CRYPTO_PROTOCOL_VERSION,
+  defaultCryptoCapabilities,
+  fromBase64Url,
+  toBase64Url,
+} from '../crypto/constants'
 import { deriveJoinAuthenticator, randomInviteCrypto, type InviteCrypto } from '../crypto/invite'
 import {
   bodyToFrame,
@@ -217,6 +229,11 @@ export class Room {
   private joinAuth = ''
   private seenFingerprints = new Map<string, string>()
   private pendingKeyPackages = new Map<string, Uint8Array>()
+  private authorizedRemovals = new Set<string>()
+  private rosterRolesAccepted = false
+  private acceptedPresenterId: string | null = null
+  private deferredVoteResult: Extract<ControlMessage, { t: 'vote-result' }> | null = null
+  private deferredPresenterId: string | null = null
   private pendingE2ee = new Map<PeerLink, ControlMessage[]>()
   private pendingOutbound: ControlMessage[] = []
   private addingMembers = new Set<string>()
@@ -1552,7 +1569,10 @@ export class Room {
     }
   }
 
-  private async unwrapControl(link: PeerLink, msg: ControlMessage): Promise<ControlMessage | null> {
+  private async unwrapControl(
+    link: PeerLink,
+    msg: ControlMessage,
+  ): Promise<{ inner: ControlMessage; sender: string | null } | null> {
     if (msg.t !== 'e2ee') {
       if (
         dropPlaintextInbound({
@@ -1563,7 +1583,7 @@ export class Room {
         debugLog.warn('room', 'dropped plaintext control in e2ee room', { t: msg.t })
         return null
       }
-      return msg
+      return { inner: msg, sender: null }
     }
     if (!this.crypto?.isReady()) {
       const queued = this.pendingE2ee.get(link) ?? []
@@ -1573,7 +1593,9 @@ export class Room {
     }
     try {
       const plaintext = await this.crypto.decryptApplication(msg)
-      return parseControlMessage(new TextDecoder().decode(plaintext))
+      const inner = parseControlMessage(new TextDecoder().decode(plaintext))
+      if (!inner) return null
+      return { inner, sender: msg.sender }
     } catch (error) {
       debugLog.warn('room', 'dropped unauthenticated control', error)
       return null
@@ -1858,6 +1880,7 @@ export class Room {
     try {
       const bytes = frameBodyBytes(frame)
       if (frame.kind === 'key-package') {
+        if (!this.isCoordinator) return
         this.pendingKeyPackages.set(frame.from, bytes)
         if (frame.fingerprint) this.crypto.rememberMember(frame.from, frame.fingerprint)
         debugLog.info('room', 'mls key-package', {
@@ -1881,7 +1904,11 @@ export class Room {
         return
       }
       if (frame.kind === 'commit') {
-        await this.crypto.handleHandshakeMessage(bytes)
+        const verdict = await this.crypto.handleHandshakeMessage(bytes, this.handshakeAccept())
+        if (verdict !== 'commit') {
+          debugLog.warn('room', 'ignored mls commit', { from: frame.from, verdict })
+          return
+        }
         debugLog.info('room', 'mls commit', { epoch: this.crypto.epoch, from: frame.from })
         this.refreshVerification()
         await this.mediaE2ee?.rotateEpoch(this.crypto.epoch)
@@ -1901,6 +1928,10 @@ export class Room {
   ): Promise<void> {
     if (!this.crypto?.isReady()) {
       debugLog.warn('room', 'mls commitAdd skipped; group not ready', { peerId })
+      return
+    }
+    if (!this.isCoordinator) {
+      debugLog.info('room', 'mls commitAdd skipped; not coordinator', { peerId })
       return
     }
     if (this.addingMembers.has(peerId) || this.crypto.leafOf(peerId) !== undefined) {
@@ -1953,25 +1984,94 @@ export class Room {
     }
   }
 
+  private handshakeAccept(): HandshakeAccept {
+    return {
+      coordinatorId: this.coordinatorId,
+      authorizedRemovals: this.authorizedRemovals,
+      authorizedAdds: new Set(this.pendingKeyPackages.keys()),
+    }
+  }
+
+  private controlAuthContext(sender: string): ControlAuthContext {
+    return {
+      sender,
+      presenterId: this.presenterId,
+      coordinatorId: this.coordinatorId,
+      memberIds: this.allPeerIds(),
+      activeVote: this.activeVote,
+      now: Date.now(),
+      cooldownUntil: this.cooldownUntil,
+      acceptedPresenterId: this.acceptedPresenterId,
+    }
+  }
+
+  private isInviteLink(link: PeerLink): boolean {
+    if (!this.handshakeKey) return false
+    return (
+      link.pendingId === this.handshakeKey ||
+      link.remotePeerId === this.handshakeKey ||
+      this.handshakeLink() === link
+    )
+  }
+
+  private shouldAcceptRosterRoles(link: PeerLink): boolean {
+    if (this.rosterRolesAccepted) return false
+    if (this.localPeerId !== '' && this.localPeerId === this.coordinatorId) return false
+    return this.isInviteLink(link)
+  }
+
+  private clearDeferredControl(): void {
+    this.deferredVoteResult = null
+    this.deferredPresenterId = null
+  }
+
   private async onControl(link: PeerLink, msg: ControlMessage): Promise<void> {
-    const inner = await this.unwrapControl(link, msg)
-    if (!inner) return
+    const opened = await this.unwrapControl(link, msg)
+    if (!opened) return
+    const { inner, sender } = opened
     switch (inner.t) {
       case 'hello':
         await this.onHello(link, inner)
-        break
+        return
       case 'mls':
         this.ingestMlsControl(link, inner)
-        break
+        return
       case 'roster':
-        await this.onRoster(inner)
-        break
+        await this.onRoster(link, inner)
+        return
       case 'mesh-offer':
         await this.onMeshOffer(link, inner)
-        break
+        return
       case 'mesh-answer':
         await this.onMeshAnswer(link, inner)
+        return
+      default:
         break
+    }
+    if (!link.remotePeerId) {
+      debugLog.warn('room', 'dropped control before peer binding', { t: inner.t })
+      return
+    }
+    const bound = sender ?? link.remotePeerId
+    if (sender && sender !== link.remotePeerId) {
+      debugLog.warn('room', 'dropped control from a different peer', {
+        t: inner.t,
+        sender,
+        remotePeerId: link.remotePeerId,
+      })
+      return
+    }
+    const decision = authorizeControl(inner, this.controlAuthContext(bound))
+    if (decision === 'reject') {
+      debugLog.warn('room', 'dropped unauthorized control', { t: inner.t, sender: bound })
+      return
+    }
+    if (decision === 'defer') {
+      if (inner.t === 'vote-result') this.deferredVoteResult = inner
+      else if (inner.t === 'presenter-changed') this.deferredPresenterId = inner.presenterId
+      return
+    }
+    switch (inner.t) {
       case 'vote-start':
         this.onVoteStart(inner)
         break
@@ -1982,6 +2082,7 @@ export class Room {
         await this.onVoteResult(inner)
         break
       case 'presenter-changed':
+        this.acceptedPresenterId = inner.presenterId
         await this.onPresenterChanged(inner.presenterId)
         break
       case 'peer-left':
@@ -2048,8 +2149,6 @@ export class Room {
       foregroundColor: msg.foregroundColor,
       backgroundColor: msg.backgroundColor,
     })
-    if (!this.coordinatorId) this.coordinatorId = msg.peerId
-    if (!this.presenterId) this.presenterId = msg.peerId
     appState.isCoordinator = this.isCoordinator
     this.markLive(link)
     if (this.isCoordinator) this.broadcastRoster()
@@ -2062,6 +2161,7 @@ export class Room {
   private acceptHelloCrypto(crypto: HelloCrypto | undefined): boolean {
     if (this.e2eeFailClosed()) {
       if (!crypto || crypto.e2eeProtocol !== 'mls-v1') return false
+      if (crypto.protocolVersion !== CRYPTO_PROTOCOL_VERSION) return false
       if (this.joinAuth && crypto.joinAuth && crypto.joinAuth !== this.joinAuth) return false
       if (this.mediaE2eeActive && !crypto.mediaE2EE.includes('sframe-rfc9605')) return false
     }
@@ -2069,9 +2169,15 @@ export class Room {
     return true
   }
 
-  private async onRoster(msg: Extract<ControlMessage, { t: 'roster' }>): Promise<void> {
-    this.coordinatorId = msg.coordinatorId
-    this.presenterId = msg.presenterId
+  private async onRoster(
+    link: PeerLink,
+    msg: Extract<ControlMessage, { t: 'roster' }>,
+  ): Promise<void> {
+    if (this.shouldAcceptRosterRoles(link)) {
+      this.coordinatorId = msg.coordinatorId
+      this.presenterId = msg.presenterId
+      this.rosterRolesAccepted = true
+    }
     this.peers = uniquePeersById(msg.peers)
     appState.isCoordinator = this.isCoordinator
     const handshake = this.handshakeLink()
@@ -2186,6 +2292,7 @@ export class Room {
 
   private onVoteStart(msg: Extract<ControlMessage, { t: 'vote-start' }>): void {
     if (this.activeVote && this.activeVote.voteId === msg.voteId) return
+    this.clearDeferredControl()
     const kind: VoteKind =
       msg.kind === 'kick' ? 'kick' : msg.kind === 'record' ? 'record' : 'presenter'
     const requesterId = msg.requesterId ?? msg.candidateId
@@ -2216,12 +2323,14 @@ export class Room {
     this.activeVote = null
     this.localVoteCast = null
     if (msg.kind === 'kick') {
-      if (msg.approved && msg.removedPeerId) await this.applyKick(msg.removedPeerId)
+      if (msg.approved && msg.removedPeerId) await this.applyKick(msg.removedPeerId, false)
       return
     }
     if (msg.kind === 'record') return
-    if (msg.approved) await this.onPresenterChanged(msg.presenterId)
-    else this.stopStream(this.pendingDisplayStream)
+    if (msg.approved) {
+      this.acceptedPresenterId = msg.presenterId
+      await this.onPresenterChanged(msg.presenterId)
+    } else this.stopStream(this.pendingDisplayStream)
     this.pendingDisplayStream = null
   }
 
@@ -2229,8 +2338,31 @@ export class Room {
     const outcome = voteOutcome(vote, Date.now())
     if (outcome === 'pending') return
     if (vote.requesterId === this.localPeerId) {
+      this.clearDeferredControl()
       await this.concludeVote(vote, outcome === 'approved')
+      return
     }
+    await this.flushDeferredVote(vote, outcome === 'approved')
+  }
+
+  private async flushDeferredVote(vote: VoteState, approved: boolean): Promise<void> {
+    const pending = this.deferredVoteResult
+    const presenterId = this.deferredPresenterId
+    if (pending?.voteId === vote.voteId) {
+      this.deferredVoteResult = null
+      const decision = authorizeControl(pending, this.controlAuthContext(vote.requesterId))
+      if (decision === 'accept') await this.onVoteResult(pending)
+    } else if (pending) {
+      this.deferredVoteResult = null
+    }
+    if (this.presenterId === presenterId) return
+    if (presenterId && vote.kind === 'presenter' && vote.candidateId === presenterId && approved) {
+      this.deferredPresenterId = null
+      this.acceptedPresenterId = presenterId
+      await this.onPresenterChanged(presenterId)
+      return
+    }
+    this.deferredPresenterId = null
   }
 
   private async concludeVote(vote: VoteState, approved: boolean): Promise<void> {
@@ -2249,7 +2381,7 @@ export class Room {
         kind: 'kick',
         removedPeerId: approved ? vote.candidateId : '',
       })
-      if (approved) await this.applyKick(vote.candidateId)
+      if (approved) await this.applyKick(vote.candidateId, true)
       return
     }
     if (vote.kind === 'record') {
@@ -2284,10 +2416,11 @@ export class Room {
     })
   }
 
-  private async applyKick(peerId: string): Promise<void> {
+  private async applyKick(peerId: string, publishCommit: boolean): Promise<void> {
     if (!peerId) return
-    debugLog.info('room', 'applyKick', { peerId, localPeerId: this.localPeerId })
-    if (this.crypto?.isReady() && peerId !== this.localPeerId) {
+    this.authorizedRemovals.add(peerId)
+    debugLog.info('room', 'applyKick', { peerId, localPeerId: this.localPeerId, publishCommit })
+    if (publishCommit && this.crypto?.isReady() && peerId !== this.localPeerId) {
       const commit = await this.crypto.removeMember(peerId)
       if (commit) {
         this.broadcastMls(bodyToFrame('commit', this.localPeerId, commit))
@@ -2738,6 +2871,7 @@ export class Room {
       this.clearVoteTimer()
       this.activeVote = null
       this.localVoteCast = null
+      this.clearDeferredControl()
       return
     }
     if (!vote.requiredVoterIds.includes(peerId)) return
@@ -2964,16 +3098,13 @@ export class Room {
   }
 
   private onRemoteControlGrant(msg: Extract<ControlMessage, { t: 'remote-control-grant' }>): void {
-    this.remoteControl = {
-      ...this.remoteControl,
-      [msg.peerId]: {
-        requestedMouse: false,
-        requestedKeyboard: false,
-        mouse: msg.mouse,
-        keyboard: msg.keyboard,
-        generation: msg.generation,
-      },
-    }
+    const next = grantRemoteControlState(this.remoteControl, msg.peerId, {
+      mouse: msg.mouse,
+      keyboard: msg.keyboard,
+    })
+    const installed = next[msg.peerId]
+    if (installed) next[msg.peerId] = { ...installed, generation: msg.generation }
+    this.remoteControl = next
     if (msg.peerId === this.localPeerId) this.emergencyStopMessage = null
   }
 
@@ -3080,7 +3211,9 @@ export class Room {
     }
   }
 
-  private async unwrapRemoteInput(raw: string): Promise<RemoteInputMessage | null> {
+  private async unwrapRemoteInput(
+    raw: string,
+  ): Promise<{ msg: RemoteInputMessage; sender: string | null } | null> {
     let value: unknown
     try {
       value = JSON.parse(raw)
@@ -3092,7 +3225,9 @@ export class Room {
       if (!this.crypto?.isReady()) return null
       try {
         const plaintext = await this.crypto.decryptApplication(asControl)
-        return parseRemoteInputMessage(new TextDecoder().decode(plaintext))
+        const msg = parseRemoteInputMessage(new TextDecoder().decode(plaintext))
+        if (!msg) return null
+        return { msg, sender: asControl.sender }
       } catch (error) {
         debugLog.warn('room', 'dropped unauthenticated remote-input', error)
         return null
@@ -3102,7 +3237,9 @@ export class Room {
       debugLog.warn('room', 'dropped plaintext remote-input in e2ee room')
       return null
     }
-    return parseRemoteInputMessage(raw)
+    const msg = parseRemoteInputMessage(raw)
+    if (!msg) return null
+    return { msg, sender: null }
   }
 
   private async onRemoteInputRaw(
@@ -3113,8 +3250,13 @@ export class Room {
     if (!this.isPresenter) return
     const peerId = link.remotePeerId
     if (!peerId) return
-    const msg = await this.unwrapRemoteInput(raw)
-    if (!msg) return
+    const opened = await this.unwrapRemoteInput(raw)
+    if (!opened) return
+    const { msg, sender } = opened
+    if (sender && sender !== peerId) {
+      debugLog.warn('remote-input', 'dropped; sender is not the transport peer', { sender, peerId })
+      return
+    }
     if (
       msg.t === 'remote-control-request' ||
       msg.t === 'remote-control-grant' ||
@@ -3463,6 +3605,10 @@ export class Room {
     this.localPeerId = ''
     this.coordinatorId = ''
     this.presenterId = ''
+    this.rosterRolesAccepted = false
+    this.acceptedPresenterId = null
+    this.authorizedRemovals.clear()
+    this.clearDeferredControl()
     this.closing.clear()
     this.e2eeActive = false
     this.mediaE2eeActive = false

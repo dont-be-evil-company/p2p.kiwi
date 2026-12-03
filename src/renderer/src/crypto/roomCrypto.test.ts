@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RoomCrypto, type DeviceIdentity } from './roomCrypto'
+import { RoomCrypto, type DeviceIdentity, type HandshakeAccept } from './roomCrypto'
 import { toBase64Url } from './constants'
 import { ReplayCache, controlReplayKey } from './replay'
 import { sframeDecrypt, sframeEncrypt } from './sframe'
@@ -15,6 +15,12 @@ const identity = (_label: string): DeviceIdentity => {
 
 const text = (value: string): Uint8Array => new TextEncoder().encode(value)
 const decode = (value: Uint8Array): string => new TextDecoder().decode(value)
+
+const allowCommit = (coordinatorId: string, removals: string[] = []): HandshakeAccept => ({
+  coordinatorId,
+  authorizedRemovals: new Set(removals),
+  authorizedAdds: new Set<string>(),
+})
 
 describe('RoomCrypto MLS', () => {
   it('creates, joins, encrypts with domain separation, and rejects tampers', async () => {
@@ -71,14 +77,19 @@ describe('RoomCrypto MLS', () => {
       'charlie-fp',
     )
     await charlie.handleHandshakeMessage(charlieAdd!.welcome!)
-    await bob.handleHandshakeMessage(charlieAdd!.commit)
+    await bob.handleHandshakeMessage(charlieAdd!.commit, allowCommit('alice'))
 
     const before = await alice.encryptApplication('chat', text('three'))
     expect(decode(await charlie.decryptApplication(before))).toBe('three')
 
     const commit = await alice.removeMember('charlie')
     expect(commit).toBeTruthy()
-    await bob.handleHandshakeMessage(commit!)
+    const epochBeforeUnauthorized = bob.epoch
+    expect(await bob.handleHandshakeMessage(commit!, allowCommit('alice'))).toBe('ignored')
+    expect(bob.epoch).toBe(epochBeforeUnauthorized)
+    expect(await bob.handleHandshakeMessage(commit!, allowCommit('alice', ['charlie']))).toBe(
+      'commit',
+    )
     expect(alice.epoch).toBe(bob.epoch)
     expect(alice.epoch).not.toBe(before.epoch)
 
@@ -137,4 +148,47 @@ describe('adversarial control', () => {
     injected.sender = 'mallory'
     await expect(bob.decryptApplication(injected)).rejects.toThrow()
   }, 30000)
+
+  it('rejects a member who seals or relabels a message as someone else', async () => {
+    const alice = new RoomCrypto()
+    const bob = new RoomCrypto()
+    const charlie = new RoomCrypto()
+    await alice.createRoom('room-5', 'alice', identity('alice'))
+    await bob.prepareJoiner('room-5', 'bob', identity('bob'))
+    const bobAdd = await alice.addMember(
+      alice.decodeKeyPackage(bob.encodeKeyPackage()!)!,
+      'bob',
+      'bob-fp',
+    )
+    await bob.handleHandshakeMessage(bobAdd!.welcome!)
+    await charlie.prepareJoiner('room-5', 'charlie', identity('charlie'))
+    const charliePackage = charlie.encodeKeyPackage()
+    expect(
+      await alice.addMember(alice.decodeKeyPackage(charliePackage!)!, 'alice', 'charlie-fp'),
+    ).toBeNull()
+    expect(alice.leafOf('charlie')).toBeUndefined()
+    const charlieAdd = await alice.addMember(
+      alice.decodeKeyPackage(charliePackage!)!,
+      'charlie',
+      'charlie-fp',
+    )
+    expect(charlieAdd?.commit).toBeTruthy()
+    await charlie.handleHandshakeMessage(charlieAdd!.welcome!)
+    await bob.handleHandshakeMessage(charlieAdd!.commit, allowCommit('alice'))
+
+    const fromCharlie = await charlie.encryptApplication('control', text('grant-me'))
+    expect(fromCharlie.sender).toBe('charlie')
+    const forgedSig = fromCharlie.sig.startsWith('A')
+      ? `B${fromCharlie.sig.slice(1)}`
+      : `A${fromCharlie.sig.slice(1)}`
+    await expect(bob.decryptApplication({ ...fromCharlie, sig: forgedSig })).rejects.toThrow(
+      /signature/,
+    )
+    await expect(bob.decryptApplication({ ...fromCharlie, sig: '' })).rejects.toThrow(/signature/)
+    await expect(bob.decryptApplication({ ...fromCharlie, sender: 'alice' })).rejects.toThrow(
+      /signature|sender/,
+    )
+    expect(decode(await bob.decryptApplication(fromCharlie))).toBe('grant-me')
+    expect(decode(await alice.decryptApplication(fromCharlie))).toBe('grant-me')
+  }, 40000)
 })

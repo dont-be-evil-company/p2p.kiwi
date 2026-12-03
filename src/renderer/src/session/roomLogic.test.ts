@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   answersMatchOffer,
+  authorizeControl,
   canStartKick,
   canStartVote,
   castVote,
@@ -13,6 +14,7 @@ import {
   startVote,
   uniquePeersById,
   voteOutcome,
+  type ControlAuthContext,
 } from './roomLogic'
 import { VOTE_COOLDOWN_MS, VOTE_TIMEOUT_MS, truncateChatText } from './constants'
 
@@ -409,5 +411,151 @@ describe('pickRemoteCameraAndDisplay', () => {
         existingDisplayStreamId: 'screen',
       }),
     ).toEqual({ cameraStreamId: 'webcam', displayStreamId: 'screen' })
+  })
+})
+
+describe('authorizeControl', () => {
+  const base = (
+    sender: string,
+    overrides: Partial<ControlAuthContext> = {},
+  ): ControlAuthContext => ({
+    sender,
+    presenterId: 'alice',
+    coordinatorId: 'alice',
+    memberIds: ['alice', 'bob', 'charlie'],
+    activeVote: null,
+    now: 1_000,
+    cooldownUntil: 0,
+    acceptedPresenterId: null,
+    ...overrides,
+  })
+
+  it('rejects a grant, a peer-left, and a session end that are not from the role that owns them', () => {
+    expect(
+      authorizeControl(
+        {
+          t: 'remote-control-grant',
+          v: 1,
+          peerId: 'charlie',
+          mouse: true,
+          keyboard: true,
+          generation: 1,
+        },
+        base('charlie'),
+      ),
+    ).toBe('reject')
+    expect(authorizeControl({ t: 'peer-left', v: 1, peerId: 'bob' }, base('charlie'))).toBe(
+      'reject',
+    )
+    expect(
+      authorizeControl({ t: 'session-ended', v: 1, byPeerId: 'charlie' }, base('charlie')),
+    ).toBe('reject')
+    expect(
+      authorizeControl(
+        { t: 'vote-cast', v: 1, voteId: 'v1', peerId: 'bob', approve: true },
+        base('charlie', {
+          activeVote: startVote({
+            voteId: 'v1',
+            kind: 'kick',
+            candidateId: 'bob',
+            requesterId: 'charlie',
+            now: 0,
+            timeoutMs: 10_000,
+            peerIds: ['alice', 'bob', 'charlie'],
+          }),
+        }),
+      ),
+    ).toBe('reject')
+  })
+
+  it('rejects a kick result that the local vote has not approved', () => {
+    const vote = castVote(
+      startVote({
+        voteId: 'v1',
+        kind: 'kick',
+        candidateId: 'bob',
+        requesterId: 'charlie',
+        now: 0,
+        timeoutMs: 10_000,
+        peerIds: ['alice', 'bob', 'charlie'],
+      }),
+      'charlie',
+      true,
+    )
+    expect(
+      authorizeControl(
+        {
+          t: 'vote-result',
+          v: 1,
+          voteId: 'v1',
+          approved: true,
+          presenterId: 'alice',
+          kind: 'kick',
+          removedPeerId: 'bob',
+        },
+        base('charlie', { activeVote: vote }),
+      ),
+    ).toBe('defer')
+    expect(
+      authorizeControl(
+        {
+          t: 'vote-result',
+          v: 1,
+          voteId: 'v1',
+          approved: true,
+          presenterId: 'alice',
+          kind: 'kick',
+          removedPeerId: 'bob',
+        },
+        base('alice', { activeVote: vote }),
+      ),
+    ).toBe('reject')
+  })
+
+  it('accepts a presenter grant, a passing kick, and a coordinator session end', () => {
+    expect(
+      authorizeControl(
+        {
+          t: 'remote-control-grant',
+          v: 1,
+          peerId: 'charlie',
+          mouse: false,
+          keyboard: true,
+          generation: 2,
+        },
+        base('alice'),
+      ),
+    ).toBe('accept')
+    const started = startVote({
+      voteId: 'v1',
+      kind: 'kick',
+      candidateId: 'bob',
+      requesterId: 'charlie',
+      now: 0,
+      timeoutMs: 10_000,
+      peerIds: ['alice', 'bob', 'charlie'],
+    })
+    const vote = castVote(castVote(started, 'charlie', true), 'alice', true)
+    expect(voteOutcome(vote, 1_000)).toBe('approved')
+    expect(
+      authorizeControl(
+        {
+          t: 'vote-result',
+          v: 1,
+          voteId: 'v1',
+          approved: true,
+          presenterId: 'alice',
+          kind: 'kick',
+          removedPeerId: 'bob',
+        },
+        base('charlie', { activeVote: vote }),
+      ),
+    ).toBe('accept')
+    expect(authorizeControl({ t: 'session-ended', v: 1, byPeerId: 'alice' }, base('alice'))).toBe(
+      'accept',
+    )
+    expect(authorizeControl({ t: 'peer-left', v: 1, peerId: 'charlie' }, base('charlie'))).toBe(
+      'accept',
+    )
   })
 })

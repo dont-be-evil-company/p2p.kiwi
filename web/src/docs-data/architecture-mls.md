@@ -19,8 +19,10 @@ order: 3
 group membership and epoch key management.
 
 Media keys and high-frequency application keys are derived with MLS
-exporters (`mlsExporter`) and domain-separated labels. The Odin sidecar
-does not implement MLS.
+exporters (`mlsExporter`) and domain-separated labels. Each sealed
+application message is also signed with the sender's MLS leaf key, so
+the exporter key keeps the payload confidential without letting one
+member forge another's sender. The Odin sidecar does not implement MLS.
 
 ## Options considered
 

@@ -1,4 +1,4 @@
-import type { VoteKind } from './controlProtocol'
+import type { ControlMessage, VoteKind } from './controlProtocol'
 
 export type { VoteKind }
 
@@ -191,6 +191,156 @@ export const displayCaptureReady = (track: DisplayCaptureTrack): boolean => {
   const width = track.getSettings?.().width
   if (typeof width === 'number') return width > 0
   return true
+}
+
+export type ControlAuthDecision = 'accept' | 'reject' | 'defer'
+
+export type ControlAuthContext = {
+  sender: string
+  presenterId: string
+  coordinatorId: string
+  memberIds: readonly string[]
+  activeVote: VoteState | null
+  now: number
+  cooldownUntil: number
+  acceptedPresenterId: string | null
+}
+
+const memberIncluded = (ids: readonly string[], peerId: string): boolean => ids.includes(peerId)
+
+export const authorizeControl = (
+  msg: ControlMessage,
+  ctx: ControlAuthContext,
+): ControlAuthDecision => {
+  switch (msg.t) {
+    case 'chat':
+      return msg.from === ctx.sender ? 'accept' : 'reject'
+    case 'cursor':
+      return msg.id === ctx.sender ? 'accept' : 'reject'
+    case 'cursor-ping':
+      return msg.cursorId === ctx.sender ? 'accept' : 'reject'
+    case 'camera-state':
+      return msg.peerId === ctx.sender ? 'accept' : 'reject'
+    case 'display-state':
+      return msg.peerId === ctx.sender && ctx.sender === ctx.presenterId ? 'accept' : 'reject'
+    case 'peer-left':
+      return msg.peerId === ctx.sender ? 'accept' : 'reject'
+    case 'remote-control-request':
+      return msg.peerId === ctx.sender && ctx.sender !== ctx.presenterId ? 'accept' : 'reject'
+    case 'remote-control-grant':
+      if (ctx.sender !== ctx.presenterId) return 'reject'
+      if (!msg.peerId || msg.peerId === ctx.sender) return 'reject'
+      if (!msg.mouse && !msg.keyboard) return 'reject'
+      return 'accept'
+    case 'remote-control-revoke':
+      if (ctx.sender === ctx.presenterId || msg.peerId === ctx.sender) return 'accept'
+      return 'reject'
+    case 'session-ended':
+      return ctx.sender === ctx.coordinatorId && msg.byPeerId === ctx.sender ? 'accept' : 'reject'
+    case 'coordinator-handoff':
+      if (ctx.sender !== ctx.coordinatorId) return 'reject'
+      if (!memberIncluded(ctx.memberIds, msg.coordinatorId)) return 'reject'
+      return 'accept'
+    case 'vote-cast':
+      return authorizeVoteCast(msg, ctx)
+    case 'vote-start':
+      return authorizeVoteStart(msg, ctx)
+    case 'vote-result':
+      return authorizeVoteResult(msg, ctx)
+    case 'presenter-changed':
+      return authorizePresenterChanged(msg.presenterId, ctx)
+    default:
+      return 'reject'
+  }
+}
+
+const authorizeVoteStart = (
+  msg: Extract<ControlMessage, { t: 'vote-start' }>,
+  ctx: ControlAuthContext,
+): ControlAuthDecision => {
+  const requesterId = msg.requesterId ?? msg.candidateId
+  if (requesterId !== ctx.sender || !memberIncluded(ctx.memberIds, ctx.sender)) return 'reject'
+  const kind = msg.kind ?? 'presenter'
+  if (kind === 'presenter') {
+    if (msg.candidateId !== ctx.sender) return 'reject'
+    return canStartVote({
+      now: ctx.now,
+      cooldownUntil: ctx.cooldownUntil,
+      activeVote: ctx.activeVote,
+      requesterId,
+      presenterId: ctx.presenterId,
+    })
+      ? 'accept'
+      : 'reject'
+  }
+  if (kind === 'kick') {
+    return canStartKick({
+      now: ctx.now,
+      cooldownUntil: ctx.cooldownUntil,
+      activeVote: ctx.activeVote,
+      requesterId,
+      targetId: msg.candidateId,
+      peerIds: [...ctx.memberIds],
+    })
+      ? 'accept'
+      : 'reject'
+  }
+  if (kind === 'record') {
+    if (msg.candidateId !== ctx.sender || ctx.activeVote || ctx.now < ctx.cooldownUntil) {
+      return 'reject'
+    }
+    return 'accept'
+  }
+  return 'reject'
+}
+
+const authorizeVoteCast = (
+  msg: Extract<ControlMessage, { t: 'vote-cast' }>,
+  ctx: ControlAuthContext,
+): ControlAuthDecision => {
+  const vote = ctx.activeVote
+  if (!vote || vote.voteId !== msg.voteId) return 'reject'
+  if (msg.peerId !== ctx.sender) return 'reject'
+  if (!vote.requiredVoterIds.includes(ctx.sender)) return 'reject'
+  return 'accept'
+}
+
+const authorizeVoteResult = (
+  msg: Extract<ControlMessage, { t: 'vote-result' }>,
+  ctx: ControlAuthContext,
+): ControlAuthDecision => {
+  const vote = ctx.activeVote
+  if (!vote || vote.voteId !== msg.voteId || ctx.sender !== vote.requesterId) return 'reject'
+  const kind = msg.kind ?? 'presenter'
+  if (kind !== vote.kind) return 'reject'
+  const outcome = voteOutcome(vote, ctx.now)
+  if (outcome === 'pending') return 'defer'
+  if (msg.approved !== (outcome === 'approved')) return 'reject'
+  if (kind === 'kick') {
+    if (outcome === 'approved' && msg.removedPeerId !== vote.candidateId) return 'reject'
+    return 'accept'
+  }
+  if (kind === 'presenter') {
+    if (outcome === 'approved' && msg.presenterId !== vote.candidateId) return 'reject'
+    if (outcome !== 'approved' && msg.presenterId !== ctx.presenterId) return 'reject'
+    return 'accept'
+  }
+  if (msg.presenterId !== ctx.presenterId) return 'reject'
+  return 'accept'
+}
+
+const authorizePresenterChanged = (
+  presenterId: string,
+  ctx: ControlAuthContext,
+): ControlAuthDecision => {
+  if (presenterId !== ctx.sender) return 'reject'
+  if (ctx.acceptedPresenterId === presenterId) return 'accept'
+  const vote = ctx.activeVote
+  if (!vote || vote.kind !== 'presenter' || vote.candidateId !== presenterId) return 'reject'
+  const outcome = voteOutcome(vote, ctx.now)
+  if (outcome === 'approved') return 'accept'
+  if (outcome === 'pending') return 'defer'
+  return 'reject'
 }
 
 export const routeMeshSignal = (params: {

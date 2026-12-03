@@ -144,6 +144,7 @@ export type E2eeMessage = Envelope & {
   seq: number
   iv: string
   ciphertext: string
+  sig: string
 }
 
 export type CursorPingMessage = Envelope & {
@@ -331,7 +332,9 @@ export const isControlMessage = (value: unknown): value is ControlMessage => {
         isAppDomain(value.domain) &&
         typeof value.seq === 'number' &&
         isString(value.iv) &&
-        isString(value.ciphertext)
+        isString(value.ciphertext) &&
+        isString(value.sig) &&
+        value.sig.length > 0
       )
     case 'mls':
       return (

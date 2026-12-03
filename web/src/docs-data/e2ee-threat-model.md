@@ -44,7 +44,7 @@ connection metadata.
 - Membership changes rotate the MLS epoch. A removed member cannot
   decrypt later application or media traffic.
 - A joiner receives current-epoch secrets only.
-- Control operations bind epoch, sender, room, and operation id.
+- Control operations bind epoch, room, and operation id. The sender is the MLS leaf that signed the message. Grants, kicks, vote results, and session end are accepted only from the peer whose role allows them.
 - Invite bootstrap secrets stay in the URL fragment and are never
   logged or sent as HTTP query parameters.
 - Native overlay IPC receives only decrypted, sanitized cursor state.

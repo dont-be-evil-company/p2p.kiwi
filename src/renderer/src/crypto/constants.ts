@@ -1,4 +1,4 @@
-export const CRYPTO_PROTOCOL_VERSION = 1
+export const CRYPTO_PROTOCOL_VERSION = 2
 export const E2EE_PROTOCOL = 'mls-v1' as const
 export const CIPHERSUITE = 'MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519' as const
 
