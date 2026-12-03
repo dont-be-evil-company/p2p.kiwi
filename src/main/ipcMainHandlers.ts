@@ -281,8 +281,8 @@ export const ipcMainHandlersInit = (): void => {
     return app.getVersion()
   })
   ipcMain.handle('hasRoutableIpv6', (): boolean => hasRoutableIpv6())
-  ipcMain.handle('getDeviceIdentity', () => {
-    const identity = loadOrCreateIdentity()
+  ipcMain.handle('getDeviceIdentity', async () => {
+    const identity = await loadOrCreateIdentity()
     return {
       publicKey: Buffer.from(identity.publicKey).toString('base64'),
       privateKey: Buffer.from(identity.privateKey).toString('base64'),
