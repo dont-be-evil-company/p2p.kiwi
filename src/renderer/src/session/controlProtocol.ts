@@ -4,15 +4,18 @@ import {
   isRemoteControlGrantMessage,
   isRemoteControlRequestMessage,
   isRemoteControlRevokeMessage,
+  isRemoteControlStatusMessage,
   type RemoteControlGrantMessage,
   type RemoteControlRequestMessage,
   type RemoteControlRevokeMessage,
+  type RemoteControlStatusMessage,
 } from './remoteInputProtocol'
 
 export const PROTOCOL_VERSION = 1 as const
 
 export const PLAINTEXT_CONTROL_TYPES = new Set([
   'hello',
+  'hello-auth',
   'roster',
   'mesh-offer',
   'mesh-answer',
@@ -44,8 +47,16 @@ type Envelope = {
 
 export type HelloCrypto = CryptoCapabilities & {
   fingerprint: string
-  joinAuth?: string
+  challenge: string
+  devicePublicKey: string
   e2eeRequired?: boolean
+}
+
+export type HelloAuthMessage = Envelope & {
+  t: 'hello-auth'
+  peerId: string
+  proof: string
+  keyPackageDigest: string
 }
 
 export type HelloMessage = Envelope & {
@@ -188,6 +199,7 @@ export type MlsControlMessage = Envelope & {
 
 export type ControlMessage =
   | HelloMessage
+  | HelloAuthMessage
   | RosterMessage
   | MeshOfferMessage
   | MeshAnswerMessage
@@ -207,6 +219,7 @@ export type ControlMessage =
   | MlsControlMessage
   | RemoteControlRequestMessage
   | RemoteControlGrantMessage
+  | RemoteControlStatusMessage
   | RemoteControlRevokeMessage
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -243,7 +256,11 @@ const isHelloCrypto = (value: unknown): value is HelloCrypto => {
     Array.isArray(value.mediaE2EE) &&
     value.mediaE2EE.every(isString) &&
     isString(value.fingerprint) &&
-    (value.joinAuth === undefined || isString(value.joinAuth)) &&
+    !('joinAuth' in value) &&
+    isString(value.challenge) &&
+    value.challenge.length > 0 &&
+    isString(value.devicePublicKey) &&
+    value.devicePublicKey.length > 0 &&
     (value.e2eeRequired === undefined || typeof value.e2eeRequired === 'boolean')
   )
 }
@@ -262,6 +279,13 @@ export const isControlMessage = (value: unknown): value is ControlMessage => {
         isString(value.foregroundColor) &&
         isString(value.backgroundColor) &&
         (value.crypto === undefined || isHelloCrypto(value.crypto))
+      )
+    case 'hello-auth':
+      return (
+        isString(value.peerId) &&
+        isString(value.proof) &&
+        value.proof.length > 0 &&
+        isString(value.keyPackageDigest)
       )
     case 'roster':
       return (
@@ -351,6 +375,8 @@ export const isControlMessage = (value: unknown): value is ControlMessage => {
       return isRemoteControlRequestMessage(value)
     case 'remote-control-grant':
       return isRemoteControlGrantMessage(value)
+    case 'remote-control-status':
+      return isRemoteControlStatusMessage(value)
     case 'remote-control-revoke':
       return isRemoteControlRevokeMessage(value)
     default:
@@ -384,6 +410,7 @@ export const domainForControl = (msg: ControlMessage): AppDomain => {
       return 'camera-state'
     case 'remote-control-request':
     case 'remote-control-grant':
+    case 'remote-control-status':
     case 'remote-control-revoke':
       return 'remote-input'
     default:

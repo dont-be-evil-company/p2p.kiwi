@@ -249,6 +249,24 @@ describe('RemoteControlBridge', () => {
     expect(buttons.some((call) => call[1].down === 0 && call[1].button === 1)).toBe(true)
   })
 
+  it('sends no keyboard event when disarm lands before the sidecar write', async () => {
+    const sidecar = mockSidecar()
+    const bridge = new RemoteControlBridge(sidecar, () => source)
+    await bridge.arm({
+      mouse: false,
+      keyboard: true,
+      generation: 4,
+      sessionId: 'room',
+      peerId: 'alice',
+    })
+    sidecar.send.mockClear()
+    const pending = bridge.key({ generation: 4, seq: 1, action: 'down', code: 'KeyA' })
+    void bridge.disarm()
+    await pending
+    const keys = sidecar.send.mock.calls.filter((call) => call[0] === 'keyboard-event')
+    expect(keys).toHaveLength(0)
+  })
+
   it('drops a queued key after disarm so it cannot run after re-arm', async () => {
     const sidecar = mockSidecar()
     const bridge = new RemoteControlBridge(sidecar, () => source)

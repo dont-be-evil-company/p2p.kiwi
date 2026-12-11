@@ -6,13 +6,14 @@ import {
   defaultLifetime,
   emptyPskIndex,
   encodeMlsMessage,
-  generateKeyPackage,
+  generateKeyPackageWithKey,
   getCiphersuiteFromName,
   getCiphersuiteImpl,
   joinGroup,
   mlsExporter,
   nobleCryptoProvider,
   processPublicMessage,
+  zeroOutUint8Array,
   type ClientState,
   type CiphersuiteImpl,
   type FramedContent,
@@ -21,6 +22,7 @@ import {
   type Welcome,
 } from 'ts-mls'
 import { decryptAead, deriveAesKey, encodeAad, encryptAead } from './aead'
+import { bytesEqual } from './bytes'
 import {
   bytesToHex,
   CIPHERSUITE,
@@ -30,6 +32,7 @@ import {
   toBase64Url,
   type AppDomain,
 } from './constants'
+import { mlsKindMatchesWire, type MlsFrameKind } from './mlsWire'
 import { ReplayCache, controlReplayKey } from './replay'
 
 export type DeviceIdentity = {
@@ -74,6 +77,25 @@ export type MlsCommitBundle = {
   commit: Uint8Array
 }
 
+export type RoomCryptoPhase =
+  | 'Uninitialized'
+  | 'Creating'
+  | 'AwaitingWelcome'
+  | 'Joining'
+  | 'Established'
+  | 'Closed'
+
+export type WelcomeExpect = {
+  coordinatorPeerId: string
+  coordinatorSignatureKey: Uint8Array
+}
+
+export type HandshakeResult = {
+  status: 'welcome' | 'commit' | 'key-package' | 'rejected' | 'ignored'
+  reason?: string
+  epoch?: number
+}
+
 const te = new TextEncoder()
 const td = new TextDecoder()
 const SENDER_TRANSCRIPT_PREFIX = 'p2p.kiwi/control-sender/v2'
@@ -82,6 +104,22 @@ const toB64 = (bytes: Uint8Array): string => toBase64Url(bytes)
 
 const decodeWire = (bytes: Uint8Array) => decodeMlsMessage(bytes, 0)?.[0]
 
+const ALLOWED: Record<RoomCryptoPhase, RoomCryptoPhase[]> = {
+  Uninitialized: ['Creating', 'AwaitingWelcome', 'Closed'],
+  Creating: ['Established', 'Closed'],
+  AwaitingWelcome: ['Joining', 'Closed'],
+  Joining: ['Established', 'AwaitingWelcome', 'Closed'],
+  Established: ['Closed'],
+  Closed: [],
+}
+
+/**
+ * JavaScript cannot guarantee that zeroed bytes are gone from the engine, JIT copies,
+ * or typed-array views. zeroOutUint8Array is best-effort for secrets this object owns.
+ * ts-mls aliases signaturePrivateKey into ClientState and hpkePrivateKey into the private
+ * path. Those buffers are the live group keys (and, for the signature key, the device key)
+ * and are never wiped while the group is active.
+ */
 export class RoomCrypto {
   private cs: CiphersuiteImpl | null = null
   private state: ClientState | null = null
@@ -91,14 +129,23 @@ export class RoomCrypto {
   private replay = new ReplayCache()
   private leafIndex = new Map<string, number>()
   private leafSignatures = new Map<string, Uint8Array>()
+  private pinnedKeys = new Map<string, Uint8Array>()
+  private devicePublicKey = new Uint8Array()
+  private lifecycle: RoomCryptoPhase = 'Uninitialized'
+  private generation = 0
+  private queue: Promise<unknown> = Promise.resolve()
   roomId = ''
   localPeerId = ''
   epoch = 0
   fingerprint = ''
   private members = new Map<string, string>()
 
+  get phase(): RoomCryptoPhase {
+    return this.lifecycle
+  }
+
   isReady(): boolean {
-    return this.state !== null && this.cs !== null
+    return this.lifecycle === 'Established' && this.state !== null && this.cs !== null
   }
 
   hasRemoteMembers(): boolean {
@@ -112,6 +159,28 @@ export class RoomCrypto {
     return this.cs
   }
 
+  private transition(next: RoomCryptoPhase): void {
+    if (!ALLOWED[this.lifecycle].includes(next)) {
+      throw new Error(`illegal crypto transition ${this.lifecycle} -> ${next}`)
+    }
+    this.lifecycle = next
+  }
+
+  private run<T>(op: () => Promise<T>, allowClosed = false): Promise<T> {
+    const seen = this.generation
+    const next = this.queue.then(async () => {
+      if (!allowClosed && (this.generation !== seen || this.lifecycle === 'Closed')) {
+        throw new Error('stale crypto operation')
+      }
+      return op()
+    })
+    this.queue = next.then(
+      () => undefined,
+      () => undefined,
+    )
+    return next
+  }
+
   private async prepare(
     roomId: string,
     localPeerId: string,
@@ -121,31 +190,63 @@ export class RoomCrypto {
     this.roomId = roomId
     this.localPeerId = localPeerId
     this.fingerprint = identity.fingerprint
+    this.devicePublicKey = new Uint8Array(identity.publicKey)
     this.members.set(localPeerId, identity.fingerprint)
+    this.pinnedKeys.set(localPeerId, identity.publicKey)
     const credential = { credentialType: 'basic' as const, identity: te.encode(localPeerId) }
-    this.keyPackage = await generateKeyPackage(
+    this.keyPackage = await generateKeyPackageWithKey(
       credential,
       defaultCapabilities(),
       defaultLifetime,
       [],
+      { signKey: identity.privateKey, publicKey: identity.publicKey },
       cs,
     )
     return cs
   }
 
+  /**
+   * Drop the one-time HPKE init key. Do not wipe signaturePrivateKey or hpkePrivateKey:
+   * createGroup and joinGroup retain those same buffers on ClientState.
+   */
+  private dropInitKey(): void {
+    const init = this.keyPackage?.privatePackage.initPrivateKey
+    this.keyPackage = null
+    if (!init) return
+    if (this.state?.signaturePrivateKey === init) return
+    if (this.privatePathHolds(this.state, init)) return
+    zeroOutUint8Array(init)
+  }
+
+  private privatePathHolds(state: ClientState | null, key: Uint8Array): boolean {
+    const keys = state?.privatePath?.privateKeys
+    if (!keys) return false
+    return Object.values(keys).some((value) => value === key)
+  }
+
   async createRoom(roomId: string, localPeerId: string, identity: DeviceIdentity): Promise<void> {
-    const cs = await this.prepare(roomId, localPeerId, identity)
-    if (!this.keyPackage) throw new Error('key package missing')
-    this.state = await createGroup(
-      te.encode(roomId),
-      this.keyPackage.publicPackage,
-      this.keyPackage.privatePackage,
-      [],
-      cs,
-    )
-    this.epoch = Number(this.state.groupContext.epoch)
-    this.keys.clear()
-    this.reindexLeaves()
+    await this.run(async () => {
+      if (this.lifecycle !== 'Uninitialized') throw new Error('room crypto cannot be reused')
+      this.transition('Creating')
+      try {
+        const cs = await this.prepare(roomId, localPeerId, identity)
+        if (!this.keyPackage) throw new Error('key package missing')
+        const created = await createGroup(
+          te.encode(roomId),
+          this.keyPackage.publicPackage,
+          this.keyPackage.privatePackage,
+          [],
+          cs,
+        )
+        this.adoptState(created)
+        this.dropInitKey()
+        this.transition('Established')
+      } catch (error) {
+        this.dropInitKey()
+        this.lifecycle = 'Closed'
+        throw error
+      }
+    })
   }
 
   async prepareJoiner(
@@ -153,45 +254,32 @@ export class RoomCrypto {
     localPeerId: string,
     identity: DeviceIdentity,
   ): Promise<void> {
-    await this.prepare(roomId, localPeerId, identity)
+    await this.run(async () => {
+      if (this.lifecycle !== 'Uninitialized') throw new Error('room crypto cannot be reused')
+      await this.prepare(roomId, localPeerId, identity)
+      this.transition('AwaitingWelcome')
+    })
   }
 
-  async joinRoom(
-    roomId: string,
-    localPeerId: string,
-    identity: DeviceIdentity,
-    welcome: Welcome,
-  ): Promise<void> {
-    const cs = this.keyPackage
-      ? await this.initSuite()
-      : await this.prepare(roomId, localPeerId, identity)
-    if (!this.keyPackage) throw new Error('key package missing')
-    this.roomId = roomId
-    this.localPeerId = localPeerId
-    this.fingerprint = identity.fingerprint
-    this.members.set(localPeerId, identity.fingerprint)
-    this.state = await joinGroup(
-      welcome,
-      this.keyPackage.publicPackage,
-      this.keyPackage.privatePackage,
-      emptyPskIndex,
-      cs,
-    )
-    this.epoch = Number(this.state.groupContext.epoch)
-    this.keys.clear()
-    this.reindexLeaves()
+  pinDeviceKey(peerId: string, publicKey: Uint8Array): void {
+    if (this.lifecycle === 'Closed' || !peerId || publicKey.length === 0) return
+    const existing = this.pinnedKeys.get(peerId)
+    if (existing && !bytesEqual(existing, publicKey)) return
+    this.pinnedKeys.set(peerId, publicKey)
   }
 
   localKeyPackage(): KeyPackage | null {
+    if (this.lifecycle !== 'AwaitingWelcome') return null
     return this.keyPackage?.publicPackage ?? null
   }
 
   encodeKeyPackage(): Uint8Array | null {
-    if (!this.keyPackage) return null
+    const keyPackage = this.localKeyPackage()
+    if (!keyPackage) return null
     return encodeMlsMessage({
       version: 'mls10',
       wireformat: 'mls_key_package',
-      keyPackage: this.keyPackage.publicPackage,
+      keyPackage,
     })
   }
 
@@ -205,104 +293,175 @@ export class RoomCrypto {
     keyPackage: KeyPackage,
     peerId: string,
     fingerprint: string,
+    devicePublicKey: Uint8Array,
   ): Promise<MlsCommitBundle | null> {
-    if (!this.state || !this.cs) return null
-    const claimed = credentialPeerId(keyPackage)
-    if (!peerId || claimed !== peerId || this.leafIndex.has(peerId)) return null
-    const result = await createCommit(
-      { state: this.state, cipherSuite: this.cs, pskIndex: emptyPskIndex },
-      {
-        extraProposals: [{ proposalType: 'add', add: { keyPackage } }],
-        ratchetTreeExtension: true,
-        wireAsPublicMessage: true,
-      },
-    )
-    this.state = result.newState
-    this.epoch = Number(this.state.groupContext.epoch)
-    this.members.set(peerId, fingerprint)
-    this.keys.clear()
-    this.reindexLeaves()
-    const commit = encodeMlsMessage(result.commit)
-    const welcome = result.welcome
-      ? encodeMlsMessage({ version: 'mls10', wireformat: 'mls_welcome', welcome: result.welcome })
-      : null
-    return { welcome, commit }
+    return this.run(async () => {
+      if (this.lifecycle !== 'Established' || !this.state || !this.cs) return null
+      const claimed = credentialPeerId(keyPackage)
+      if (!peerId || claimed !== peerId || this.leafIndex.has(peerId)) return null
+      if (!bytesEqual(keyPackage.leafNode.signaturePublicKey, devicePublicKey)) return null
+      const pinned = this.pinnedKeys.get(peerId)
+      if (pinned && !bytesEqual(pinned, devicePublicKey)) return null
+      const result = await createCommit(
+        { state: this.state, cipherSuite: this.cs, pskIndex: emptyPskIndex },
+        {
+          extraProposals: [{ proposalType: 'add', add: { keyPackage } }],
+          ratchetTreeExtension: true,
+          wireAsPublicMessage: true,
+        },
+      )
+      if (this.candidateRejection(result.newState, null)) return null
+      this.pinnedKeys.set(peerId, devicePublicKey)
+      this.members.set(peerId, fingerprint)
+      this.adoptState(result.newState)
+      const commit = encodeMlsMessage(result.commit)
+      const welcome = result.welcome
+        ? encodeMlsMessage({ version: 'mls10', wireformat: 'mls_welcome', welcome: result.welcome })
+        : null
+      return { welcome, commit }
+    })
   }
 
   leafOf(peerId: string): number | undefined {
     return this.leafIndex.get(peerId)
   }
 
-  async removeMember(peerId: string): Promise<Uint8Array | null> {
-    if (!this.state || !this.cs) return null
-    const removed = this.leafIndex.get(peerId)
-    if (removed === undefined) return null
-    const result = await createCommit(
-      { state: this.state, cipherSuite: this.cs, pskIndex: emptyPskIndex },
-      {
-        extraProposals: [{ proposalType: 'remove', remove: { removed } }],
-        wireAsPublicMessage: true,
-      },
-    )
-    this.state = result.newState
-    this.epoch = Number(this.state.groupContext.epoch)
-    this.members.delete(peerId)
-    this.keys.clear()
-    this.reindexLeaves()
-    return encodeMlsMessage(result.commit)
+  signatureKey(peerId: string): Uint8Array | undefined {
+    return this.leafSignatures.get(peerId)
   }
 
-  async handleWelcome(welcome: Welcome): Promise<void> {
-    if (!this.keyPackage || !this.cs) return
-    this.state = await joinGroup(
-      welcome,
-      this.keyPackage.publicPackage,
-      this.keyPackage.privatePackage,
-      emptyPskIndex,
-      this.cs,
-    )
-    this.epoch = Number(this.state.groupContext.epoch)
-    this.keys.clear()
-    this.reindexLeaves()
+  async removeMember(peerId: string): Promise<Uint8Array | null> {
+    return this.run(async () => {
+      if (this.lifecycle !== 'Established' || !this.state || !this.cs) return null
+      const removed = this.leafIndex.get(peerId)
+      if (removed === undefined) return null
+      const result = await createCommit(
+        { state: this.state, cipherSuite: this.cs, pskIndex: emptyPskIndex },
+        {
+          extraProposals: [{ proposalType: 'remove', remove: { removed } }],
+          wireAsPublicMessage: true,
+        },
+      )
+      if (this.candidateRejection(result.newState, null)) return null
+      this.members.delete(peerId)
+      this.pinnedKeys.delete(peerId)
+      this.adoptState(result.newState)
+      return encodeMlsMessage(result.commit)
+    })
   }
 
   async handleHandshakeMessage(
     bytes: Uint8Array,
-    accept?: HandshakeAccept,
-  ): Promise<'welcome' | 'commit' | 'key-package' | 'ignored'> {
-    const msg = decodeWire(bytes)
-    if (!msg) return 'ignored'
-    if (msg.wireformat === 'mls_key_package') return 'key-package'
-    if (msg.wireformat === 'mls_welcome') {
-      await this.handleWelcome(msg.welcome)
-      return 'welcome'
+    options?: {
+      accept?: HandshakeAccept
+      kind?: MlsFrameKind
+      welcome?: WelcomeExpect
+    },
+  ): Promise<HandshakeResult> {
+    try {
+      return await this.run(() => this.applyHandshake(bytes, options))
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'handshake failed'
+      return { status: 'rejected', reason }
     }
-    if (!this.state || !this.cs) return 'ignored'
-    if (msg.wireformat === 'mls_private_message') return 'ignored'
-    if (msg.wireformat !== 'mls_public_message') return 'ignored'
-    if (!accept || !this.commitIsAuthorized(msg.publicMessage.content, accept)) return 'ignored'
-    const result = await processPublicMessage(this.state, msg.publicMessage, emptyPskIndex, this.cs)
-    this.state = result.newState
-    this.epoch = Number(this.state.groupContext.epoch)
-    this.keys.clear()
-    this.reindexLeaves()
-    return 'commit'
   }
 
-  private reindexLeaves(): void {
-    this.leafIndex.clear()
-    this.leafSignatures.clear()
-    if (!this.state) return
-    const tree = this.state.ratchetTree
-    for (let i = 0; i * 2 < tree.length; i += 1) {
-      const node = tree[2 * i]
-      if (!node || node.nodeType !== 'leaf') continue
-      const cred = node.leaf.credential
-      if (cred.credentialType !== 'basic') continue
-      const peerId = td.decode(cred.identity)
-      this.leafIndex.set(peerId, i)
-      this.leafSignatures.set(peerId, node.leaf.signaturePublicKey)
+  private async applyHandshake(
+    bytes: Uint8Array,
+    options?: {
+      accept?: HandshakeAccept
+      kind?: MlsFrameKind
+      welcome?: WelcomeExpect
+    },
+  ): Promise<HandshakeResult> {
+    const msg = decodeWire(bytes)
+    if (!msg) return { status: 'ignored', reason: 'undecodable' }
+    if (!options?.kind || !mlsKindMatchesWire(options.kind, msg.wireformat)) {
+      return { status: 'rejected', reason: 'frame kind mismatch' }
     }
+    if (msg.wireformat === 'mls_key_package') return { status: 'key-package' }
+    if (msg.wireformat === 'mls_welcome') return this.applyWelcome(msg.welcome, options.welcome)
+    if (this.lifecycle !== 'Established' || !this.state || !this.cs) {
+      return { status: 'ignored', reason: 'group is not established' }
+    }
+    if (msg.wireformat === 'mls_private_message')
+      return { status: 'ignored', reason: 'private message' }
+    if (msg.wireformat !== 'mls_public_message')
+      return { status: 'ignored', reason: 'unsupported wire' }
+    if (!options.accept || !this.commitIsAuthorized(msg.publicMessage.content, options.accept)) {
+      return { status: 'ignored', reason: 'commit is not authorized' }
+    }
+    const result = await processPublicMessage(this.state, msg.publicMessage, emptyPskIndex, this.cs)
+    const rejection = this.candidateRejection(result.newState, null)
+    if (rejection) return { status: 'rejected', reason: rejection }
+    this.adoptState(result.newState)
+    return { status: 'commit', epoch: this.epoch }
+  }
+
+  private async applyWelcome(welcome: Welcome, expect?: WelcomeExpect): Promise<HandshakeResult> {
+    if (this.lifecycle !== 'AwaitingWelcome') {
+      return { status: 'rejected', reason: 'welcome is not expected' }
+    }
+    if (!this.keyPackage || !this.cs) {
+      return { status: 'rejected', reason: 'key package missing' }
+    }
+    if (!expect?.coordinatorPeerId || expect.coordinatorSignatureKey.length !== 32) {
+      return { status: 'rejected', reason: 'coordinator identity missing' }
+    }
+    this.transition('Joining')
+    let candidate: ClientState
+    try {
+      candidate = await joinGroup(
+        welcome,
+        this.keyPackage.publicPackage,
+        this.keyPackage.privatePackage,
+        emptyPskIndex,
+        this.cs,
+      )
+    } catch {
+      this.dropInitKey()
+      this.transition('AwaitingWelcome')
+      return { status: 'rejected', reason: 'welcome rejected' }
+    }
+    const rejection = this.candidateRejection(candidate, expect)
+    if (rejection) {
+      this.dropInitKey()
+      this.transition('AwaitingWelcome')
+      return { status: 'rejected', reason: rejection }
+    }
+    this.adoptState(candidate)
+    this.dropInitKey()
+    this.transition('Established')
+    return { status: 'welcome', epoch: this.epoch }
+  }
+
+  private candidateRejection(state: ClientState, expect: WelcomeExpect | null): string | null {
+    if (!bytesEqual(state.groupContext.groupId, te.encode(this.roomId))) return 'group id mismatch'
+    const indexed = indexLeaves(state)
+    if (!indexed) return 'duplicate member credential'
+    const localSig = indexed.sigs.get(this.localPeerId)
+    if (!localSig || !bytesEqual(localSig, this.devicePublicKey)) return 'local identity mismatch'
+    if (expect) {
+      const coordinator = indexed.sigs.get(expect.coordinatorPeerId)
+      if (!coordinator || !bytesEqual(coordinator, expect.coordinatorSignatureKey)) {
+        return 'coordinator identity mismatch'
+      }
+    }
+    for (const [peerId, signature] of indexed.sigs) {
+      const pinned = this.pinnedKeys.get(peerId)
+      if (pinned && !bytesEqual(pinned, signature)) return 'pinned device key mismatch'
+    }
+    return null
+  }
+
+  private adoptState(state: ClientState): void {
+    const indexed = indexLeaves(state)
+    if (!indexed) throw new Error('duplicate member credential')
+    this.state = state
+    this.epoch = Number(state.groupContext.epoch)
+    this.keys.clear()
+    this.leafIndex = indexed.index
+    this.leafSignatures = indexed.sigs
   }
 
   private peerIdForLeaf(index: number): string | undefined {
@@ -332,6 +491,10 @@ export class RoomCrypto {
         if (this.localPeerId === accept.coordinatorId && !accept.authorizedAdds.has(peerId)) {
           return false
         }
+        const pinned = this.pinnedKeys.get(peerId)
+        if (pinned && !bytesEqual(pinned, proposal.add.keyPackage.leafNode.signaturePublicKey)) {
+          return false
+        }
         continue
       }
       return false
@@ -359,61 +522,69 @@ export class RoomCrypto {
     domain: AppDomain,
     plaintext: Uint8Array,
   ): Promise<EncryptedApplication> {
-    if (!this.state || !this.cs) throw new Error('room crypto is not ready')
-    const sender = this.localPeerId
-    const key = await this.appKey(domain)
-    const seq = ++this.seq
-    const aad = encodeAad([CRYPTO_PROTOCOL_VERSION, this.roomId, this.epoch, sender, domain, seq])
-    const { iv, ciphertext } = await encryptAead(key, plaintext, aad)
-    const sealed = {
-      epoch: this.epoch,
-      sender,
-      domain,
-      seq,
-      iv: toB64(iv),
-      ciphertext: toB64(ciphertext),
-    }
-    const sig = await this.cs.signature.sign(
-      this.state.signaturePrivateKey,
-      this.senderTranscript(sealed),
-    )
-    return { ...sealed, sig: toB64(sig) }
+    return this.run(async () => {
+      if (this.lifecycle !== 'Established' || !this.state || !this.cs) {
+        throw new Error('room crypto is not ready')
+      }
+      const sender = this.localPeerId
+      const key = await this.appKey(domain)
+      const seq = ++this.seq
+      const aad = encodeAad([CRYPTO_PROTOCOL_VERSION, this.roomId, this.epoch, sender, domain, seq])
+      const { iv, ciphertext } = await encryptAead(key, plaintext, aad)
+      const sealed = {
+        epoch: this.epoch,
+        sender,
+        domain,
+        seq,
+        iv: toB64(iv),
+        ciphertext: toB64(ciphertext),
+      }
+      const sig = await this.cs.signature.sign(
+        this.state.signaturePrivateKey,
+        this.senderTranscript(sealed),
+      )
+      return { ...sealed, sig: toB64(sig) }
+    })
   }
 
   async decryptApplication(message: EncryptedApplication): Promise<Uint8Array> {
-    if (!this.state || !this.cs) throw new Error('room crypto is not ready')
-    if (message.epoch !== this.epoch) throw new Error('wrong epoch')
-    if (!message.sig) throw new Error('missing sender signature')
-    const replayKey = controlReplayKey({
-      epoch: message.epoch,
-      sender: message.sender,
-      opId: `${message.domain}:${message.seq}`,
-      roomId: this.roomId,
+    return this.run(async () => {
+      if (this.lifecycle !== 'Established' || !this.state || !this.cs) {
+        throw new Error('room crypto is not ready')
+      }
+      if (message.epoch !== this.epoch) throw new Error('wrong epoch')
+      if (!message.sig) throw new Error('missing sender signature')
+      const replayKey = controlReplayKey({
+        epoch: message.epoch,
+        sender: message.sender,
+        opId: `${message.domain}:${message.seq}`,
+        roomId: this.roomId,
+      })
+      if (this.replay.has(replayKey)) throw new Error('replayed application message')
+      const publicKey = this.leafSignatures.get(message.sender)
+      if (!publicKey) throw new Error('unknown sender')
+      const verified = await this.cs.signature.verify(
+        publicKey,
+        this.senderTranscript(message),
+        fromBase64Url(message.sig),
+      )
+      if (!verified) throw new Error('invalid sender signature')
+      if (!this.replay.remember(replayKey)) throw new Error('replayed application message')
+      const key = await this.appKey(message.domain)
+      const aad = encodeAad([
+        CRYPTO_PROTOCOL_VERSION,
+        this.roomId,
+        message.epoch,
+        message.sender,
+        message.domain,
+        message.seq,
+      ])
+      return decryptAead(
+        key,
+        { iv: fromBase64Url(message.iv), ciphertext: fromBase64Url(message.ciphertext) },
+        aad,
+      )
     })
-    if (this.replay.has(replayKey)) throw new Error('replayed application message')
-    const publicKey = this.leafSignatures.get(message.sender)
-    if (!publicKey) throw new Error('unknown sender')
-    const verified = await this.cs.signature.verify(
-      publicKey,
-      this.senderTranscript(message),
-      fromBase64Url(message.sig),
-    )
-    if (!verified) throw new Error('invalid sender signature')
-    if (!this.replay.remember(replayKey)) throw new Error('replayed application message')
-    const key = await this.appKey(message.domain)
-    const aad = encodeAad([
-      CRYPTO_PROTOCOL_VERSION,
-      this.roomId,
-      message.epoch,
-      message.sender,
-      message.domain,
-      message.seq,
-    ])
-    return decryptAead(
-      key,
-      { iv: fromBase64Url(message.iv), ciphertext: fromBase64Url(message.ciphertext) },
-      aad,
-    )
   }
 
   private senderTranscript(message: {
@@ -440,17 +611,21 @@ export class RoomCrypto {
   }
 
   async exportMediaKey(stream: MediaStreamIdentity): Promise<Uint8Array> {
-    if (!this.state || !this.cs) throw new Error('room crypto is not ready')
-    const mediaKind = stream.kind === 'audio' ? 'audio' : 'video'
-    return mlsExporter(
-      this.state.keySchedule.exporterSecret,
-      exporterLabel('media', `${mediaKind}/${stream.sender}`),
-      te.encode(
-        `${this.roomId}|${this.epoch}|${stream.sender}|${mediaKind}|${CRYPTO_PROTOCOL_VERSION}`,
-      ),
-      16,
-      this.cs,
-    )
+    return this.run(async () => {
+      if (this.lifecycle !== 'Established' || !this.state || !this.cs) {
+        throw new Error('room crypto is not ready')
+      }
+      const mediaKind = stream.kind === 'audio' ? 'audio' : 'video'
+      return mlsExporter(
+        this.state.keySchedule.exporterSecret,
+        exporterLabel('media', `${mediaKind}/${stream.sender}`),
+        te.encode(
+          `${this.roomId}|${this.epoch}|${stream.sender}|${mediaKind}|${CRYPTO_PROTOCOL_VERSION}`,
+        ),
+        16,
+        this.cs,
+      )
+    })
   }
 
   getVerificationInfo(): VerificationInfo {
@@ -468,6 +643,7 @@ export class RoomCrypto {
   }
 
   rememberMember(peerId: string, fingerprint: string): void {
+    if (this.lifecycle === 'Closed') return
     this.members.set(peerId, fingerprint)
   }
 
@@ -476,23 +652,52 @@ export class RoomCrypto {
   }
 
   async dispose(): Promise<void> {
-    this.state = null
-    this.keyPackage = null
-    this.keys.clear()
-    this.replay.clear()
-    this.leafIndex.clear()
-    this.leafSignatures.clear()
-    this.members.clear()
-    this.epoch = 0
+    await this.run(async () => {
+      if (this.lifecycle === 'Closed') return
+      this.generation += 1
+      this.dropInitKey()
+      this.state = null
+      this.keys.clear()
+      this.replay.clear()
+      this.leafIndex.clear()
+      this.leafSignatures.clear()
+      this.pinnedKeys.clear()
+      this.members.clear()
+      this.epoch = 0
+      this.lifecycle = 'Closed'
+    }, true)
   }
 }
 
 export const fingerprintFromPublicKey = (publicKey: Uint8Array): string =>
   bytesToHex(publicKey).slice(0, 32)
 
-const credentialPeerId = (keyPackage: KeyPackage): string | null => {
+export const credentialPeerId = (keyPackage: KeyPackage): string | null => {
   const cred = keyPackage.leafNode.credential
   if (cred.credentialType !== 'basic') return null
   const peerId = td.decode(cred.identity)
   return peerId || null
+}
+
+const indexLeaves = (
+  state: ClientState,
+): { index: Map<string, number>; sigs: Map<string, Uint8Array> } | null => {
+  const index = new Map<string, number>()
+  const sigs = new Map<string, Uint8Array>()
+  const seenSignatures: Uint8Array[] = []
+  const tree = state.ratchetTree
+  for (let i = 0; i * 2 < tree.length; i += 1) {
+    const node = tree[2 * i]
+    if (!node || node.nodeType !== 'leaf') continue
+    const cred = node.leaf.credential
+    if (cred.credentialType !== 'basic') return null
+    const peerId = td.decode(cred.identity)
+    if (!peerId || index.has(peerId)) return null
+    const signature = node.leaf.signaturePublicKey
+    if (seenSignatures.some((existing) => bytesEqual(existing, signature))) return null
+    seenSignatures.push(signature)
+    index.set(peerId, i)
+    sigs.set(peerId, signature)
+  }
+  return { index, sigs }
 }

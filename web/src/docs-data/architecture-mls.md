@@ -44,6 +44,12 @@ the main process. MLS epoch state lives in renderer memory for the
 session. If ts-mls performs key operations in the renderer, that
 exposure is limited to the running session and is documented here.
 
+## Lifecycle
+
+`RoomCrypto` moves through Uninitialized, Creating or AwaitingWelcome, Joining, Established, and Closed. An established group does not accept another Welcome. A Welcome is applied only when the candidate group id, local credential, and coordinator leaf match. A rejected candidate leaves the current epoch untouched. Each joiner KeyPackage is single-use. The MLS leaf signature key is the device Ed25519 key.
+
+Crypto protocol version 3. Older clients are rejected rather than downgraded.
+
 ## Audit status
 
 ts-mls is not a substitute for a p2p.kiwi security audit. Do not claim

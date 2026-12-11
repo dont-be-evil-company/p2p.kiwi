@@ -48,5 +48,5 @@ export type PlainSignal = {
   type: SignalType
   sdp?: RTCSessionDescriptionInit
   candidate?: RTCIceCandidateInit
-  invite?: { roomId: string; bootstrapSecret: string }
+  invite?: { roomId: string; bootstrapSecret: string; coordinatorPublicKey: string }
 }

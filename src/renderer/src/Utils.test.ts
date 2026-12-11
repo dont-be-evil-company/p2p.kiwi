@@ -458,7 +458,7 @@ describe('debounce', () => {
 describe('e2ee invite fragments', () => {
   it('appends and parses a fragment without sending it as a query param', async () => {
     const { randomInviteCrypto } = await import('./crypto/invite')
-    const invite = randomInviteCrypto()
+    const invite = randomInviteCrypto(crypto.getRandomValues(new Uint8Array(32)))
     const url = await getConnectionString(ConnectionType.HOST, MINIMAL_OFFER, {
       username: 'Kiwi',
       invite,
@@ -474,7 +474,7 @@ describe('e2ee invite fragments', () => {
 
   it('accepts a connection string wrapped across lines in a text file', async () => {
     const { randomInviteCrypto } = await import('./crypto/invite')
-    const invite = randomInviteCrypto()
+    const invite = randomInviteCrypto(crypto.getRandomValues(new Uint8Array(32)))
     const url = await getConnectionString(ConnectionType.HOST, MINIMAL_OFFER, {
       username: 'Kiwi',
       invite,

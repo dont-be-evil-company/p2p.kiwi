@@ -16,6 +16,11 @@ describe('remoteInputProtocol', () => {
       mouse: true,
       keyboard: false,
       generation: 2,
+      grantId: 'g1',
+      roomId: 'room',
+      presenterId: 'host',
+      controllerFingerprint: 'fp',
+      linkId: 'link',
     }
     expect(parseRemoteInputMessage(serializeRemoteInputMessage(msg))).toEqual(msg)
   })
@@ -26,6 +31,7 @@ describe('remoteInputProtocol', () => {
         t: 'pointer-move',
         v: 1,
         generation: 1,
+        grantId: 'g',
         seq: 3,
         x: -0.2,
         y: 1.8,
@@ -35,6 +41,7 @@ describe('remoteInputProtocol', () => {
       t: 'pointer-move',
       v: 1,
       generation: 1,
+      grantId: 'g',
       seq: 3,
       x: 0,
       y: 1,
@@ -47,6 +54,7 @@ describe('remoteInputProtocol', () => {
         t: 'pointer-wheel',
         v: 1,
         generation: 1,
+        grantId: 'g',
         seq: 1,
         deltaX: 99999,
         deltaY: -99999,
@@ -94,6 +102,7 @@ describe('remoteInputProtocol', () => {
         t: 'key',
         v: 1,
         generation: 4,
+        grantId: 'g',
         seq: 9,
         action: 'up',
         code: 'KeyA',

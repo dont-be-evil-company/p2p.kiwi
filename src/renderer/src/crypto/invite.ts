@@ -1,30 +1,46 @@
-import { fromBase64Url, toBase64Url, asBufferSource } from './constants'
+import { fromBase64Url, toBase64Url } from './constants'
 
 const SECRET_BYTES = 32
 
 export type InviteCrypto = {
   roomId: string
   bootstrapSecret: string
+  coordinatorPublicKey: string
 }
 
-export const randomInviteCrypto = (): InviteCrypto => {
+export const randomInviteCrypto = (coordinatorPublicKey: Uint8Array): InviteCrypto => {
+  if (coordinatorPublicKey.length !== 32) {
+    throw new Error('coordinator public key must be 32 bytes')
+  }
   const roomId = toBase64Url(crypto.getRandomValues(new Uint8Array(16)))
   const bootstrapSecret = toBase64Url(crypto.getRandomValues(new Uint8Array(SECRET_BYTES)))
-  return { roomId, bootstrapSecret }
+  return {
+    roomId,
+    bootstrapSecret,
+    coordinatorPublicKey: toBase64Url(coordinatorPublicKey),
+  }
 }
 
 export const encodeInviteFragment = (invite: InviteCrypto): string =>
-  `${invite.roomId}.${invite.bootstrapSecret}`
+  `${invite.roomId}.${invite.bootstrapSecret}.${invite.coordinatorPublicKey}`
 
 export const parseInviteFragment = (fragment: string | null | undefined): InviteCrypto | null => {
   if (!fragment) return null
   const value = fragment.startsWith('#') ? fragment.slice(1) : fragment
-  const dot = value.indexOf('.')
-  if (dot <= 0 || dot === value.length - 1) return null
-  const roomId = value.slice(0, dot)
-  const bootstrapSecret = value.slice(dot + 1)
-  if (fromBase64Url(bootstrapSecret).length < 16) return null
-  return { roomId, bootstrapSecret }
+  const parts = value.split('.')
+  if (parts.length !== 3) return null
+  const [roomId, bootstrapSecret, coordinatorPublicKey] = parts
+  if (!roomId || !bootstrapSecret || !coordinatorPublicKey) return null
+  let secret: Uint8Array
+  let coordinator: Uint8Array
+  try {
+    secret = fromBase64Url(bootstrapSecret)
+    coordinator = fromBase64Url(coordinatorPublicKey)
+  } catch {
+    return null
+  }
+  if (secret.length < 16 || coordinator.length !== 32) return null
+  return { roomId, bootstrapSecret, coordinatorPublicKey }
 }
 
 export const stripInviteFragment = (url: string): string => {
@@ -34,24 +50,3 @@ export const stripInviteFragment = (url: string): string => {
 
 export const appendInviteFragment = (url: string, invite: InviteCrypto): string =>
   `${stripInviteFragment(url)}#${encodeInviteFragment(invite)}`
-
-export const deriveJoinAuthenticator = async (invite: InviteCrypto): Promise<Uint8Array> => {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    asBufferSource(fromBase64Url(invite.bootstrapSecret)),
-    'HKDF',
-    false,
-    ['deriveBits'],
-  )
-  const bits = await crypto.subtle.deriveBits(
-    {
-      name: 'HKDF',
-      hash: 'SHA-256',
-      salt: new TextEncoder().encode(invite.roomId),
-      info: new TextEncoder().encode('p2p.kiwi/v1/invite'),
-    },
-    key,
-    256,
-  )
-  return new Uint8Array(bits)
-}

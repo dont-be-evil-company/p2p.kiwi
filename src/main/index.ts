@@ -41,6 +41,7 @@ if (!hasSingleInstanceLock) {
   }
 
   const deliverKiwiUrl = (url: string): void => {
+    bonjourClient.pinInviteCoordinator(url)
     if (!rendererReady || !MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) {
       pendingKiwiUrl = url
       return
@@ -72,6 +73,10 @@ if (!hasSingleInstanceLock) {
   app.on('open-url', (evt, url: string) => {
     evt.preventDefault()
     deliverKiwiUrl(url)
+  })
+
+  app.on('before-quit', () => {
+    bonjourClient.cancelLogin()
   })
 
   async function createWindow(): Promise<void> {

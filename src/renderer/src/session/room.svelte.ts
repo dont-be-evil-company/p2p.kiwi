@@ -43,6 +43,7 @@ import {
   activeController,
   dropPeerRemoteControl,
   getPeerRemoteControl,
+  authorizeRemoteInput,
   grantRemoteControlState,
   inputMatchesGrant,
   requestRemoteControlState,
@@ -101,6 +102,8 @@ import {
 } from './e2eePolicy'
 import { debugLog, summarizePc, summarizeSdp } from '../debugLog.svelte'
 import {
+  credentialPeerId,
+  fingerprintFromPublicKey,
   RoomCrypto,
   type DeviceIdentity,
   type HandshakeAccept,
@@ -114,7 +117,37 @@ import {
   fromBase64Url,
   toBase64Url,
 } from '../crypto/constants'
-import { deriveJoinAuthenticator, randomInviteCrypto, type InviteCrypto } from '../crypto/invite'
+import { bytesEqual } from '../crypto/bytes'
+import { randomInviteCrypto, type InviteCrypto } from '../crypto/invite'
+import {
+  deriveInviteMacKey,
+  digestBytes,
+  encodeProofTranscript,
+  signDeviceProof,
+  signInviteProof,
+  verifyDeviceProof,
+  verifyInviteProof,
+} from '../crypto/inviteProof'
+import {
+  acceptRemoteProof,
+  bindPeer,
+  claimHello,
+  closeAuth,
+  markLocalProofSent,
+  noteApplicationReady,
+  noteMembership,
+  noteRemoteDigest,
+  openPeerAuth,
+  type PeerAuth,
+} from './peerAuth'
+import {
+  admitKeyPackage,
+  dropLinkPackages,
+  enqueueKeyPackage,
+  packagesForLink,
+  type PendingKeyPackage,
+} from './mlsAdmission'
+import { controlPermitted } from './controlGate'
 import {
   bodyToFrame,
   chunkMlsFrame,
@@ -226,16 +259,25 @@ export class Room {
   private mediaE2ee: MediaE2EE | null = null
   private identity: DeviceIdentity | null = null
   private invite: InviteCrypto | null = null
-  private joinAuth = ''
+  private macKey: CryptoKey | null = null
+  private auths = new Map<string, PeerAuth>()
+  private helloProfiles = new Map<
+    string,
+    { username: string; foregroundColor: string; backgroundColor: string }
+  >()
+  private queuedHelloAuth = new Map<string, Extract<ControlMessage, { t: 'hello-auth' }>[]>()
+  private usedProofs = new Set<string>()
+  private deviceKeys = new Map<string, Uint8Array>()
   private seenFingerprints = new Map<string, string>()
-  private pendingKeyPackages = new Map<string, Uint8Array>()
+  private pendingKeyPackages: PendingKeyPackage[] = []
+  private roomGeneration = 0
   private authorizedRemovals = new Set<string>()
   private rosterRolesAccepted = false
   private acceptedPresenterId: string | null = null
   private deferredVoteResult: Extract<ControlMessage, { t: 'vote-result' }> | null = null
   private deferredPresenterId: string | null = null
   private pendingE2ee = new Map<PeerLink, ControlMessage[]>()
-  private pendingOutbound: ControlMessage[] = []
+  private pendingOutbound: Array<{ msg: ControlMessage; to: string | null }> = []
   private addingMembers = new Set<string>()
   private mlsAssembler = new MlsAssembler()
   private mlsTail: Promise<void> = Promise.resolve()
@@ -276,10 +318,20 @@ export class Room {
     return this.shareSurface === 'window' || this.shareSurface === 'browser'
   }
 
-  get localRemoteGrant(): { mouse: boolean; keyboard: boolean; generation: number } | null {
+  get localRemoteGrant(): {
+    mouse: boolean
+    keyboard: boolean
+    generation: number
+    grantId: string
+  } | null {
     const state = this.remoteControl[this.localPeerId]
-    if (!state || (!state.mouse && !state.keyboard)) return null
-    return { mouse: state.mouse, keyboard: state.keyboard, generation: state.generation }
+    if (!state?.grantId || (!state.mouse && !state.keyboard)) return null
+    return {
+      mouse: state.mouse,
+      keyboard: state.keyboard,
+      generation: state.generation,
+      grantId: state.grantId,
+    }
   }
 
   get activeRemoteController(): { peerId: string; mouse: boolean; keyboard: boolean } | null {
@@ -545,21 +597,54 @@ export class Room {
   }
 
   async grantRemoteControl(peerId: string, grant: RemoteControlGrant): Promise<void> {
-    if (!this.isPresenter || peerId === this.localPeerId) return
+    if (!this.isPresenter || peerId === this.localPeerId || !this.invite) return
+    const link = this.findLinkByRemote(peerId)
+    const auth = link ? this.auths.get(link.pendingId) : undefined
+    if (!link || !auth?.boundPeerId || auth.boundPeerId !== peerId) return
+    if (
+      auth.phase !== 'IdentityBound' &&
+      auth.phase !== 'MlsMembershipVerified' &&
+      auth.phase !== 'ApplicationAuthorized'
+    ) {
+      return
+    }
+    if (!this.crypto?.leafOf(peerId)) return
+    const fingerprint = this.seenFingerprints.get(peerId)
+    if (!fingerprint) return
     const applied: RemoteControlGrant = this.windowShare
       ? { mouse: false, keyboard: grant.keyboard }
       : grant
     if (!applied.mouse && !applied.keyboard) return
+    const grantId = toBase64Url(crypto.getRandomValues(new Uint8Array(16)))
     this.emergencyStopMessage = null
-    this.remoteControl = grantRemoteControlState(this.remoteControl, peerId, applied)
+    this.remoteControl = grantRemoteControlState(this.remoteControl, peerId, applied, {
+      grantId,
+      roomId: this.invite.roomId,
+      presenterId: this.presenterId,
+      controllerFingerprint: fingerprint,
+      linkId: link.pendingId,
+    })
     const state = getPeerRemoteControl(this.remoteControl, peerId)
-    this.broadcast({
+    this.sendTo(peerId, {
       t: 'remote-control-grant',
       v: PROTOCOL_VERSION,
       peerId,
       mouse: state.mouse,
       keyboard: state.keyboard,
       generation: state.generation,
+      grantId: state.grantId,
+      roomId: state.roomId,
+      presenterId: state.presenterId,
+      controllerFingerprint: state.controllerFingerprint,
+      linkId: state.linkId,
+    })
+    this.broadcast({
+      t: 'remote-control-status',
+      v: PROTOCOL_VERSION,
+      peerId,
+      presenterId: this.presenterId,
+      mouse: state.mouse,
+      keyboard: state.keyboard,
     })
     await this.syncSidecarArm()
   }
@@ -624,6 +709,7 @@ export class Room {
       t: 'pointer-move',
       v: 1,
       generation: grant.generation,
+      grantId: grant.grantId,
       seq: this.outboundMotionSeq,
       x,
       y,
@@ -652,6 +738,7 @@ export class Room {
       t: 'pointer-button',
       v: 1,
       generation: grant.generation,
+      grantId: grant.grantId,
       seq: this.outboundActionSeq,
       button,
       action,
@@ -666,6 +753,7 @@ export class Room {
       t: 'pointer-wheel',
       v: 1,
       generation: grant.generation,
+      grantId: grant.grantId,
       seq: this.outboundActionSeq,
       deltaX,
       deltaY,
@@ -688,6 +776,7 @@ export class Room {
       t: 'key',
       v: 1,
       generation: grant.generation,
+      grantId: grant.grantId,
       seq: this.outboundActionSeq,
       action: event.action,
       code: event.code,
@@ -769,7 +858,7 @@ export class Room {
       }
     } else {
       appState.isCoordinator = false
-      const link = await this.createLink(false)
+      const link = await this.createLink(false, undefined, undefined, 'invite-joiner')
       this.handshakeKey = link.pendingId
       this.links.set(link.pendingId, link)
       debugLog.info('room', 'joiner handshake link created', {
@@ -961,7 +1050,7 @@ export class Room {
     const handshake = this.handshakeLink()
     if (!handshake) throw new Error('viewer handshake is not ready')
     this.links.delete(handshake.pendingId)
-    handshake.remotePeerId = opts.peerId
+    handshake.expectedPeerId = opts.peerId
     this.links.set(opts.callId, handshake)
     this.handshakeKey = opts.callId
     this.bindLinkCall(handshake, opts.callId)
@@ -994,7 +1083,7 @@ export class Room {
     const handshake = this.links.get(opts.callId) ?? this.handshakeLink()
     if (!handshake) throw new Error('viewer handshake is not ready')
     this.links.delete(handshake.pendingId)
-    handshake.remotePeerId = opts.peerId
+    handshake.expectedPeerId = opts.peerId
     this.links.set(opts.callId, handshake)
     this.handshakeKey = opts.callId
     this.bindLinkCall(handshake, opts.callId)
@@ -1029,7 +1118,7 @@ export class Room {
       if (!offer?.type || !offer.sdp) return
       await this.acceptBonjourCall({
         callId,
-        peerId: link.remotePeerId ?? '',
+        peerId: link.expectedPeerId ?? link.remotePeerId ?? '',
         offer,
         invite: payload.invite ?? this.invite,
       })
@@ -1458,12 +1547,14 @@ export class Room {
     }
   }
 
-  private helloCrypto(): HelloCrypto | undefined {
-    if (!this.e2eeActive || !this.identity) return undefined
+  private helloCrypto(link: PeerLink): HelloCrypto | undefined {
+    const auth = this.ensureAuth(link)
+    if (!this.e2eeActive || !this.identity || !auth) return undefined
     return {
       ...defaultCryptoCapabilities(this.mediaE2eeActive),
       fingerprint: this.identity.fingerprint,
-      joinAuth: this.joinAuth || undefined,
+      challenge: toBase64Url(auth.localChallenge),
+      devicePublicKey: toBase64Url(this.identity.publicKey),
       e2eeRequired: this.e2eeRequired,
     }
   }
@@ -1482,8 +1573,8 @@ export class Room {
 
   private async initHostCrypto(): Promise<void> {
     if (!this.identity) return
-    this.invite = randomInviteCrypto()
-    this.joinAuth = toBase64Url(await deriveJoinAuthenticator(this.invite))
+    this.invite = randomInviteCrypto(this.identity.publicKey)
+    this.macKey = await deriveInviteMacKey(this.invite.bootstrapSecret, this.invite.roomId)
     this.crypto = new RoomCrypto()
     await this.crypto.createRoom(this.invite.roomId, this.localPeerId, this.identity)
     this.e2eeActive = true
@@ -1495,7 +1586,7 @@ export class Room {
   private async initJoinerCrypto(invite: InviteCrypto): Promise<void> {
     if (!this.identity) return
     this.invite = invite
-    this.joinAuth = toBase64Url(await deriveJoinAuthenticator(invite))
+    this.macKey = await deriveInviteMacKey(invite.bootstrapSecret, invite.roomId)
     this.crypto = new RoomCrypto()
     await this.crypto.prepareJoiner(invite.roomId, this.localPeerId, this.identity)
     this.e2eeActive = true
@@ -1541,7 +1632,10 @@ export class Room {
     return Boolean(this.crypto?.isReady() && this.crypto.hasRemoteMembers())
   }
 
-  private async wrapControl(msg: ControlMessage): Promise<ControlMessage | null> {
+  private async wrapControl(
+    msg: ControlMessage,
+    to: string | null = null,
+  ): Promise<ControlMessage | null> {
     const action = outboundCryptoAction({
       encryptable: shouldEncryptControl(msg),
       required: this.e2eeFailClosed(),
@@ -1549,7 +1643,7 @@ export class Room {
     })
     if (action === 'passthrough') return msg
     if (action === 'queue') {
-      this.enqueueOutbound(msg)
+      this.enqueueOutbound(msg, to)
       debugLog.info('room', 'queued encrypted control until mls ready', { t: msg.t })
       return null
     }
@@ -1615,8 +1709,15 @@ export class Room {
     if (!this.pendingOutbound.length || !this.appCryptoReady()) return
     const queued = this.pendingOutbound
     this.pendingOutbound = []
-    for (const msg of queued) {
-      await this.broadcastEncrypted(msg)
+    for (const item of queued) {
+      if (!item.to) {
+        await this.broadcastEncrypted(item.msg)
+        continue
+      }
+      const link = this.findLinkByRemote(item.to)
+      if (!link) continue
+      const wrapped = await this.wrapControl(item.msg, item.to)
+      if (wrapped) link.sendControl(wrapped)
     }
   }
 
@@ -1625,17 +1726,18 @@ export class Room {
     await this.flushPendingOutbound()
   }
 
-  private enqueueOutbound(msg: ControlMessage): void {
+  private enqueueOutbound(msg: ControlMessage, to: string | null = null): void {
     if (msg.t === 'cursor') {
-      this.pendingOutbound = this.pendingOutbound.filter((item) => item.t !== 'cursor')
+      this.pendingOutbound = this.pendingOutbound.filter((item) => item.msg.t !== 'cursor')
     }
-    this.pendingOutbound.push(msg)
+    this.pendingOutbound.push({ msg, to })
   }
 
   private async flushPendingKeyPackages(link: PeerLink): Promise<void> {
     if (!this.crypto?.isReady()) return
-    for (const [peerId, bytes] of this.pendingKeyPackages) {
-      await this.commitAdd(link, peerId, bytes, this.seenFingerprints.get(peerId))
+    const mine = packagesForLink(this.pendingKeyPackages, link.pendingId)
+    for (const item of mine) {
+      await this.commitAdd(link, item.peerId, item.bytes, item.fingerprint, item.deviceKey)
     }
   }
 
@@ -1681,8 +1783,9 @@ export class Room {
 
   private async createLink(
     isOfferer: boolean,
-    remotePeerId?: string,
+    expectedPeerId?: string,
     pendingId?: string,
+    sessionKind: PeerLink['sessionKind'] = 'invite-coordinator',
   ): Promise<PeerLink> {
     const rtcConfig = await getRTCPeerConnectionConfig({
       encodedInsertableStreams: this.e2eeFailClosed() && supportsEncodedTransform(),
@@ -1693,7 +1796,8 @@ export class Room {
       localPeerId: this.localPeerId,
       pendingId: pendingId ?? getUUIDv4(),
       isOfferer,
-      remotePeerId: remotePeerId ?? null,
+      expectedPeerId: expectedPeerId ?? null,
+      sessionKind,
       mediaE2ee: this.mediaE2ee,
       requireMediaE2ee: this.e2eeFailClosed(),
       keepRoutableIpv6,
@@ -1739,17 +1843,18 @@ export class Room {
           debugLog.info('room', 'mls channel open', { pendingId: link.pendingId })
         },
         onMlsFrame: (frame) => {
-          void this.onMlsFrame(link, frame)
+          this.enqueueMls(() => this.onMlsFrame(link, frame))
         },
         onNegotiationOffer: (sdp) => {
-          if (!link.remotePeerId) return
+          const routePeer = link.remotePeerId ?? link.expectedPeerId
+          if (!routePeer) return
           this.sendRouted(
-            link.remotePeerId,
+            routePeer,
             {
               t: 'mesh-offer',
               v: PROTOCOL_VERSION,
               from: this.localPeerId,
-              to: link.remotePeerId,
+              to: routePeer,
               sdp: pruneRedundantIceCandidates(sdp),
             },
             link,
@@ -1804,17 +1909,14 @@ export class Room {
       username: this.username,
       foregroundColor: this.foregroundColor,
       backgroundColor: this.backgroundColor,
-      crypto: this.helloCrypto(),
+      crypto: this.helloCrypto(link),
     })
   }
 
   private onMlsOpen(link: PeerLink): void {
     if (!this.e2eeActive || !this.crypto) return
     const encoded = this.crypto.encodeKeyPackage()
-    if (!encoded) {
-      debugLog.warn('room', 'mls key-package missing')
-      return
-    }
+    if (!encoded) return
     this.sendMlsFrame(
       link,
       bodyToFrame('key-package', this.localPeerId, encoded, {
@@ -1877,39 +1979,53 @@ export class Room {
 
   private async onMlsFrame(link: PeerLink, frame: MlsFrame): Promise<void> {
     if (!this.crypto) return
+    const generation = this.roomGeneration
+    const auth = this.auths.get(link.pendingId)
+    if (!auth || !controlPermitted('mls', auth.phase)) return
     try {
       const bytes = frameBodyBytes(frame)
       if (frame.kind === 'key-package') {
-        if (!this.isCoordinator) return
-        this.pendingKeyPackages.set(frame.from, bytes)
-        if (frame.fingerprint) this.crypto.rememberMember(frame.from, frame.fingerprint)
-        debugLog.info('room', 'mls key-package', {
-          from: frame.from,
-          bytes: bytes.byteLength,
-          groupReady: this.crypto.isReady(),
-        })
-        if (this.crypto.isReady()) {
-          await this.commitAdd(link, frame.from, bytes, frame.fingerprint)
-        }
+        await this.queueKeyPackage(link, auth, frame.from, bytes, frame.fingerprint)
         return
       }
       if (frame.kind === 'welcome') {
         if (frame.to && frame.to !== this.localPeerId) return
-        if (frame.fingerprint) this.crypto.rememberMember(frame.from, frame.fingerprint)
-        await this.crypto.handleHandshakeMessage(bytes)
-        debugLog.info('room', 'mls welcome', { epoch: this.crypto.epoch, from: frame.from })
+        if (!auth.boundPeerId || frame.from !== auth.boundPeerId || !auth.remoteDeviceKey) return
+        const verdict = await this.crypto.handleHandshakeMessage(bytes, {
+          kind: 'welcome',
+          welcome: {
+            coordinatorPeerId: frame.from,
+            coordinatorSignatureKey: auth.remoteDeviceKey,
+          },
+        })
+        if (generation !== this.roomGeneration || verdict.status !== 'welcome') {
+          debugLog.warn('room', 'rejected mls welcome', { from: frame.from, verdict })
+          return
+        }
+        this.refreshLinkPhases()
         this.refreshVerification()
         await this.activateMediaE2ee()
         await this.flushAfterMls(link)
         return
       }
       if (frame.kind === 'commit') {
-        const verdict = await this.crypto.handleHandshakeMessage(bytes, this.handshakeAccept())
-        if (verdict !== 'commit') {
+        if (
+          auth.boundPeerId &&
+          frame.from !== auth.boundPeerId &&
+          frame.from !== this.coordinatorId
+        ) {
+          return
+        }
+        const verdict = await this.crypto.handleHandshakeMessage(bytes, {
+          kind: 'commit',
+          accept: this.handshakeAccept(),
+        })
+        if (generation !== this.roomGeneration || verdict.status !== 'commit') {
           debugLog.warn('room', 'ignored mls commit', { from: frame.from, verdict })
           return
         }
-        debugLog.info('room', 'mls commit', { epoch: this.crypto.epoch, from: frame.from })
+        this.refreshLinkPhases()
+        this.revalidateGrants()
         this.refreshVerification()
         await this.mediaE2ee?.rotateEpoch(this.crypto.epoch)
         await this.activateMediaE2ee()
@@ -1925,6 +2041,7 @@ export class Room {
     peerId: string,
     keyPackageBytes: Uint8Array,
     fingerprint?: string,
+    deviceKey?: Uint8Array,
   ): Promise<void> {
     if (!this.crypto?.isReady()) {
       debugLog.warn('room', 'mls commitAdd skipped; group not ready', { peerId })
@@ -1948,7 +2065,10 @@ export class Room {
         })
         return
       }
-      const bundle = await this.crypto.addMember(keyPackage, peerId, fingerprint ?? '')
+      const auth = this.auths.get(link.pendingId)
+      const boundKey = deviceKey ?? auth?.remoteDeviceKey
+      if (!boundKey) return
+      const bundle = await this.crypto.addMember(keyPackage, peerId, fingerprint ?? '', boundKey)
       if (!bundle) {
         debugLog.warn('room', 'mls addMember failed', { peerId })
         return
@@ -1958,7 +2078,9 @@ export class Room {
         epoch: this.crypto.epoch,
         hasWelcome: Boolean(bundle.welcome),
       })
-      this.pendingKeyPackages.delete(peerId)
+      this.pendingKeyPackages = this.pendingKeyPackages.filter(
+        (item) => !(item.linkId === link.pendingId && item.peerId === peerId),
+      )
       this.refreshVerification()
       if (bundle.welcome) {
         this.sendMlsFrame(
@@ -1988,7 +2110,7 @@ export class Room {
     return {
       coordinatorId: this.coordinatorId,
       authorizedRemovals: this.authorizedRemovals,
-      authorizedAdds: new Set(this.pendingKeyPackages.keys()),
+      authorizedAdds: new Set(this.pendingKeyPackages.map((item) => item.peerId)),
     }
   }
 
@@ -2029,9 +2151,17 @@ export class Room {
     const opened = await this.unwrapControl(link, msg)
     if (!opened) return
     const { inner, sender } = opened
+    const phase = this.auths.get(link.pendingId)?.phase ?? 'TransportConnected'
+    if (!controlPermitted(inner.t, phase)) {
+      debugLog.warn('room', 'dropped control before authentication', { t: inner.t, phase })
+      return
+    }
     switch (inner.t) {
       case 'hello':
         await this.onHello(link, inner)
+        return
+      case 'hello-auth':
+        await this.onHelloAuth(link, inner)
         return
       case 'mls':
         this.ingestMlsControl(link, inner)
@@ -2115,40 +2245,180 @@ export class Room {
       case 'remote-control-grant':
         this.onRemoteControlGrant(inner)
         break
+      case 'remote-control-status':
+        this.onRemoteControlStatus(inner)
+        break
       case 'remote-control-revoke':
         this.onRemoteControlRevoke(inner)
         break
     }
   }
 
-  private async onHello(
+  private ensureAuth(link: PeerLink): PeerAuth | null {
+    const existing = this.auths.get(link.pendingId)
+    if (existing && existing.phase !== 'Closed') return existing
+    if (!this.identity || !this.invite) return null
+    const kind = link.sessionKind === 'mesh' ? 'mesh' : link.sessionKind
+    const auth = openPeerAuth({
+      localPeerId: this.localPeerId,
+      localDeviceKey: this.identity.publicKey,
+      sessionKind: kind,
+      sessionContext: `${kind === 'mesh' ? 'mesh' : 'invite'}:${this.invite.roomId}`,
+      expectedPeerId: link.expectedPeerId,
+    })
+    this.auths.set(link.pendingId, auth)
+    return auth
+  }
+
+  private coordinatorKeyBytes(): Uint8Array | null {
+    if (!this.invite) return null
+    try {
+      return fromBase64Url(this.invite.coordinatorPublicKey)
+    } catch {
+      return null
+    }
+  }
+
+  private async localKeyPackageDigest(): Promise<Uint8Array> {
+    const encoded = this.crypto?.encodeKeyPackage()
+    if (!encoded) return new Uint8Array()
+    return digestBytes(encoded)
+  }
+
+  private async sendHelloAuth(link: PeerLink): Promise<void> {
+    const auth = this.auths.get(link.pendingId)
+    if (!auth || auth.localProofSent || !this.invite || !this.identity) return
+    if (!auth.remoteChallenge || !auth.remoteDeviceKey || !auth.remotePeerIdClaim) return
+    const digest = await this.localKeyPackageDigest()
+    auth.keyPackageDigest = digest
+    const transcript = encodeProofTranscript({
+      protocolVersion: CRYPTO_PROTOCOL_VERSION,
+      roomId: this.invite.roomId,
+      senderChallenge: auth.localChallenge,
+      recipientChallenge: auth.remoteChallenge,
+      senderPeerId: this.localPeerId,
+      recipientPeerId: auth.remotePeerIdClaim,
+      senderDeviceKey: auth.localDeviceKey,
+      recipientDeviceKey: auth.remoteDeviceKey,
+      keyPackageDigest: digest,
+      sessionContext: auth.sessionContext,
+    })
+    const proof =
+      auth.sessionKind === 'mesh'
+        ? signDeviceProof(this.identity.privateKey, transcript)
+        : this.macKey
+          ? await signInviteProof(this.macKey, transcript)
+          : null
+    if (!proof) return
+    markLocalProofSent(auth)
+    link.sendControl({
+      t: 'hello-auth',
+      v: PROTOCOL_VERSION,
+      peerId: this.localPeerId,
+      proof: toBase64Url(proof),
+      keyPackageDigest: digest.length ? toBase64Url(digest) : '',
+    })
+  }
+
+  private async onHelloAuth(
     link: PeerLink,
-    msg: Extract<ControlMessage, { t: 'hello' }>,
+    msg: Extract<ControlMessage, { t: 'hello-auth' }>,
   ): Promise<void> {
-    if (!this.acceptHelloCrypto(msg.crypto)) {
-      debugLog.warn('room', 'rejected hello: e2ee mismatch', { peerId: msg.peerId })
-      this.closing.add(link.pendingId)
-      if (link.remotePeerId) this.closing.add(link.remotePeerId)
-      this.stopAdaptive(link)
-      link.close()
-      this.deleteLink(link)
-      this.isLive = this.establishedRemoteIds().length > 0
-      if (!this.isLive) this.setConnectionState('failed')
+    const generation = this.roomGeneration
+    const auth = this.ensureAuth(link)
+    if (!auth || !this.invite || auth.phase === 'Closed') {
+      this.rejectLink(link)
       return
     }
-    if (msg.crypto?.fingerprint) {
-      const previous = this.seenFingerprints.get(msg.peerId)
-      if (previous && previous !== msg.crypto.fingerprint) this.identityChanged = true
-      this.seenFingerprints.set(msg.peerId, msg.crypto.fingerprint)
-      this.crypto?.rememberMember(msg.peerId, msg.crypto.fingerprint)
+    if (!auth.remotePeerIdClaim || !auth.remoteChallenge || !auth.remoteDeviceKey) {
+      const queued = this.queuedHelloAuth.get(link.pendingId) ?? []
+      if (queued.length < 32) queued.push(msg)
+      this.queuedHelloAuth.set(link.pendingId, queued)
+      return
     }
-    this.rekeyLink(link, msg.peerId)
-    this.upsertPeer({
-      id: msg.peerId,
-      username: msg.username,
-      foregroundColor: msg.foregroundColor,
-      backgroundColor: msg.backgroundColor,
+    if (msg.peerId !== auth.remotePeerIdClaim) {
+      this.rejectLink(link)
+      return
+    }
+    let proof: Uint8Array
+    let digest: Uint8Array
+    try {
+      proof = fromBase64Url(msg.proof)
+      digest = msg.keyPackageDigest ? fromBase64Url(msg.keyPackageDigest) : new Uint8Array()
+    } catch {
+      this.rejectLink(link)
+      return
+    }
+    if (
+      this.usedProofs.has(toBase64Url(proof)) &&
+      !(auth.acceptedProof && bytesEqual(auth.acceptedProof, proof))
+    ) {
+      this.rejectLink(link)
+      return
+    }
+    const transcript = encodeProofTranscript({
+      protocolVersion: CRYPTO_PROTOCOL_VERSION,
+      roomId: this.invite.roomId,
+      senderChallenge: auth.remoteChallenge,
+      recipientChallenge: auth.localChallenge,
+      senderPeerId: auth.remotePeerIdClaim,
+      recipientPeerId: this.localPeerId,
+      senderDeviceKey: auth.remoteDeviceKey,
+      recipientDeviceKey: auth.localDeviceKey,
+      keyPackageDigest: digest,
+      sessionContext: auth.sessionContext,
     })
+    const verified =
+      auth.sessionKind === 'mesh'
+        ? verifyDeviceProof(auth.remoteDeviceKey, transcript, proof)
+        : this.macKey
+          ? await verifyInviteProof(this.macKey, transcript, proof)
+          : false
+    if (generation !== this.roomGeneration) return
+    if (!verified) {
+      this.rejectLink(link)
+      return
+    }
+    noteRemoteDigest(auth, digest)
+    const accepted = acceptRemoteProof(auth, proof)
+    if (!accepted.ok) {
+      this.rejectLink(link)
+      return
+    }
+    const previousKey = this.deviceKeys.get(accepted.peerId)
+    if (previousKey && !bytesEqual(previousKey, accepted.deviceKey)) {
+      this.rejectLink(link)
+      return
+    }
+    const taken = new Set<string>()
+    for (const other of this.auths.values()) {
+      if (other !== auth && other.boundPeerId) taken.add(other.boundPeerId)
+    }
+    const bound = bindPeer(auth, taken)
+    if (!bound.ok) {
+      this.rejectLink(link)
+      return
+    }
+    this.usedProofs.add(toBase64Url(proof))
+    this.deviceKeys.set(bound.peerId, accepted.deviceKey)
+    const fingerprint = fingerprintFromPublicKey(accepted.deviceKey)
+    this.seenFingerprints.set(bound.peerId, fingerprint)
+    this.crypto?.pinDeviceKey(bound.peerId, accepted.deviceKey)
+    this.crypto?.rememberMember(bound.peerId, fingerprint)
+    if (this.remoteControl[bound.peerId]?.grantId) {
+      void this.revokeRemoteControl(bound.peerId, 'disconnect')
+    }
+    this.rekeyLink(link, bound.peerId)
+    const profile = this.helloProfiles.get(link.pendingId)
+    if (profile) {
+      this.upsertPeer({
+        id: bound.peerId,
+        username: profile.username,
+        foregroundColor: profile.foregroundColor,
+        backgroundColor: profile.backgroundColor,
+      })
+    }
+    this.refreshLinkPhases()
     appState.isCoordinator = this.isCoordinator
     this.markLive(link)
     if (this.isCoordinator) this.broadcastRoster()
@@ -2158,11 +2428,152 @@ export class Room {
     await this.flushPendingKeyPackages(link)
   }
 
+  private rejectLink(link: PeerLink): void {
+    const auth = this.auths.get(link.pendingId)
+    if (auth) closeAuth(auth)
+    this.pendingKeyPackages = dropLinkPackages(this.pendingKeyPackages, link.pendingId)
+    this.queuedHelloAuth.delete(link.pendingId)
+    this.closing.add(link.pendingId)
+    if (link.remotePeerId) this.closing.add(link.remotePeerId)
+    this.stopAdaptive(link)
+    link.close()
+    this.deleteLink(link)
+    this.isLive = this.establishedRemoteIds().length > 0
+    if (!this.isLive) this.setConnectionState('failed')
+  }
+
+  private async queueKeyPackage(
+    link: PeerLink,
+    auth: PeerAuth,
+    from: string,
+    bytes: Uint8Array,
+    fingerprint?: string,
+  ): Promise<void> {
+    const keyPackage = this.crypto?.decodeKeyPackage(bytes)
+    if (!keyPackage || !auth.remoteDeviceKey) return
+    const digest = await digestBytes(bytes)
+    const decision = admitKeyPackage({
+      phase: auth.phase,
+      boundPeerId: auth.boundPeerId,
+      frameFrom: from,
+      credentialPeerId: credentialPeerId(keyPackage),
+      keyPackageDeviceKey: keyPackage.leafNode.signaturePublicKey,
+      boundDeviceKey: auth.remoteDeviceKey,
+      committedDigest: auth.remoteKeyPackageDigest,
+      packageDigest: digest,
+      localIsCoordinator: this.isCoordinator,
+      alreadyMember: this.crypto?.leafOf(from) !== undefined || this.addingMembers.has(from),
+    })
+    if (decision.ok === false) {
+      debugLog.warn('room', 'rejected key package', { from, reason: decision.reason })
+      return
+    }
+    const item: PendingKeyPackage = {
+      linkId: link.pendingId,
+      peerId: from,
+      bytes,
+      fingerprint: fingerprint ?? '',
+      deviceKey: auth.remoteDeviceKey,
+      at: Date.now(),
+    }
+    this.pendingKeyPackages = enqueueKeyPackage(this.pendingKeyPackages, item)
+    if (this.crypto?.isReady()) {
+      await this.commitAdd(link, from, bytes, fingerprint, auth.remoteDeviceKey)
+    }
+  }
+
+  private refreshLinkPhases(): void {
+    if (!this.crypto?.isReady()) return
+    for (const link of this.links.values()) {
+      const auth = this.auths.get(link.pendingId)
+      if (!auth?.boundPeerId) continue
+      if (this.crypto.leafOf(auth.boundPeerId) === undefined) continue
+      noteMembership(auth)
+      if (this.crypto.hasRemoteMembers()) noteApplicationReady(auth)
+    }
+  }
+
+  private revalidateGrants(): void {
+    if (!this.isPresenter || !this.crypto || !this.invite) return
+    for (const [peerId, state] of Object.entries(this.remoteControl)) {
+      if (!state.mouse && !state.keyboard) continue
+      const fingerprint = this.seenFingerprints.get(peerId) ?? ''
+      const member = this.crypto.leafOf(peerId) !== undefined
+      if (
+        !member ||
+        state.presenterId !== this.presenterId ||
+        state.roomId !== this.invite.roomId ||
+        state.controllerFingerprint !== fingerprint
+      ) {
+        void this.revokeRemoteControl(peerId, 'host')
+      }
+    }
+  }
+
+  private meshSenderAllowed(link: PeerLink, from: string): boolean {
+    const bound = this.auths.get(link.pendingId)?.boundPeerId
+    if (!bound) return false
+    return bound === from || bound === this.coordinatorId
+  }
+
+  private async onHello(
+    link: PeerLink,
+    msg: Extract<ControlMessage, { t: 'hello' }>,
+  ): Promise<void> {
+    if (!this.acceptHelloCrypto(msg.crypto) || !msg.crypto) {
+      debugLog.warn('room', 'rejected hello: e2ee mismatch', { peerId: msg.peerId })
+      this.rejectLink(link)
+      return
+    }
+    const auth = this.ensureAuth(link)
+    if (!auth) {
+      this.rejectLink(link)
+      return
+    }
+    let deviceKey: Uint8Array
+    let challenge: Uint8Array
+    try {
+      deviceKey = fromBase64Url(msg.crypto.devicePublicKey)
+      challenge = fromBase64Url(msg.crypto.challenge)
+    } catch {
+      this.rejectLink(link)
+      return
+    }
+    if (msg.crypto.fingerprint !== fingerprintFromPublicKey(deviceKey)) {
+      this.rejectLink(link)
+      return
+    }
+    const coordinatorKey = this.coordinatorKeyBytes()
+    const claim = claimHello(
+      auth,
+      { peerId: msg.peerId, deviceKey, challenge },
+      {
+        coordinatorDeviceKey: auth.sessionKind === 'invite-joiner' ? coordinatorKey : null,
+        pinnedDeviceKey:
+          auth.sessionKind === 'mesh' ? (this.deviceKeys.get(msg.peerId) ?? null) : null,
+      },
+    )
+    if (claim.ok === false) {
+      debugLog.warn('room', 'rejected hello', { peerId: msg.peerId, reason: claim.reason })
+      this.rejectLink(link)
+      return
+    }
+    this.helloProfiles.set(link.pendingId, {
+      username: msg.username,
+      foregroundColor: msg.foregroundColor,
+      backgroundColor: msg.backgroundColor,
+    })
+    if (claim.prove) await this.sendHelloAuth(link)
+    const queued = this.queuedHelloAuth.get(link.pendingId) ?? []
+    this.queuedHelloAuth.delete(link.pendingId)
+    for (const pending of queued) await this.onHelloAuth(link, pending)
+  }
+
   private acceptHelloCrypto(crypto: HelloCrypto | undefined): boolean {
     if (this.e2eeFailClosed()) {
       if (!crypto || crypto.e2eeProtocol !== 'mls-v1') return false
       if (crypto.protocolVersion !== CRYPTO_PROTOCOL_VERSION) return false
-      if (this.joinAuth && crypto.joinAuth && crypto.joinAuth !== this.joinAuth) return false
+      if (!crypto.challenge || !crypto.devicePublicKey) return false
       if (this.mediaE2eeActive && !crypto.mediaE2EE.includes('sframe-rfc9605')) return false
     }
     if (crypto?.e2eeRequired && !this.e2eeActive) return false
@@ -2173,10 +2584,15 @@ export class Room {
     link: PeerLink,
     msg: Extract<ControlMessage, { t: 'roster' }>,
   ): Promise<void> {
+    const bound = this.auths.get(link.pendingId)?.boundPeerId
+    if (!bound) return
     if (this.shouldAcceptRosterRoles(link)) {
+      if (bound !== msg.coordinatorId) return
       this.coordinatorId = msg.coordinatorId
       this.presenterId = msg.presenterId
       this.rosterRolesAccepted = true
+    } else if (bound !== this.coordinatorId) {
+      return
     }
     this.peers = uniquePeersById(msg.peers)
     appState.isCoordinator = this.isCoordinator
@@ -2194,7 +2610,7 @@ export class Room {
 
   private async startMeshTo(targetId: string): Promise<void> {
     if (this.findLinkByRemote(targetId)) return
-    const link = await this.createLink(true, targetId)
+    const link = await this.createLink(true, targetId, undefined, 'mesh')
     this.links.set(targetId, link)
     await this.addLocalMediaToLink(link)
     const offer = await link.createLocalOffer()
@@ -2216,6 +2632,7 @@ export class Room {
     fromLink: PeerLink,
     msg: Extract<ControlMessage, { t: 'mesh-offer' }>,
   ): Promise<void> {
+    if (!this.meshSenderAllowed(fromLink, msg.from)) return
     const route = routeMeshSignal({
       localPeerId: this.localPeerId,
       coordinatorId: this.coordinatorId,
@@ -2246,7 +2663,7 @@ export class Room {
       }
       return
     }
-    const link = await this.createLink(false, msg.from)
+    const link = await this.createLink(false, msg.from, undefined, 'mesh')
     this.links.set(msg.from, link)
     await link.setRemoteDescription(msg.sdp)
     await this.addLocalMediaToLink(link)
@@ -2270,6 +2687,7 @@ export class Room {
     fromLink: PeerLink,
     msg: Extract<ControlMessage, { t: 'mesh-answer' }>,
   ): Promise<void> {
+    if (!this.meshSenderAllowed(fromLink, msg.from)) return
     const route = routeMeshSignal({
       localPeerId: this.localPeerId,
       coordinatorId: this.coordinatorId,
@@ -2803,6 +3221,12 @@ export class Room {
     this.stopAdaptive(link)
     link.close()
     this.deleteLink(link)
+    const departedAuth = this.auths.get(link.pendingId)
+    if (departedAuth) closeAuth(departedAuth)
+    this.auths.delete(link.pendingId)
+    this.helloProfiles.delete(link.pendingId)
+    this.queuedHelloAuth.delete(link.pendingId)
+    this.pendingKeyPackages = dropLinkPackages(this.pendingKeyPackages, link.pendingId)
     if (peerId) {
       this.removePeerById(peerId)
       window.KiwiApi.removeRemoteCursor?.(peerId)
@@ -2901,6 +3325,8 @@ export class Room {
   }
 
   private rekeyLink(link: PeerLink, remotePeerId: string): void {
+    const occupant = this.links.get(remotePeerId)
+    if (occupant && occupant !== link) return
     link.remotePeerId = remotePeerId
     const oldKey = [...this.links.entries()].find(([, value]) => value === link)?.[0]
     if (oldKey && oldKey !== remotePeerId) this.links.delete(oldKey)
@@ -3079,7 +3505,7 @@ export class Room {
   }
 
   private async sendEncrypted(link: PeerLink, msg: ControlMessage): Promise<void> {
-    const wrapped = await this.wrapControl(msg)
+    const wrapped = await this.wrapControl(msg, link.remotePeerId)
     if (!wrapped) return
     link.sendControl(wrapped)
   }
@@ -3098,14 +3524,46 @@ export class Room {
   }
 
   private onRemoteControlGrant(msg: Extract<ControlMessage, { t: 'remote-control-grant' }>): void {
-    const next = grantRemoteControlState(this.remoteControl, msg.peerId, {
-      mouse: msg.mouse,
-      keyboard: msg.keyboard,
-    })
-    const installed = next[msg.peerId]
-    if (installed) next[msg.peerId] = { ...installed, generation: msg.generation }
-    this.remoteControl = next
-    if (msg.peerId === this.localPeerId) this.emergencyStopMessage = null
+    if (msg.peerId !== this.localPeerId) return
+    if (msg.presenterId !== this.presenterId || msg.roomId !== this.invite?.roomId) return
+    this.remoteControl = {
+      ...this.remoteControl,
+      [msg.peerId]: {
+        requestedMouse: false,
+        requestedKeyboard: false,
+        mouse: msg.mouse,
+        keyboard: msg.keyboard,
+        generation: msg.generation,
+        grantId: msg.grantId,
+        roomId: msg.roomId,
+        presenterId: msg.presenterId,
+        controllerFingerprint: msg.controllerFingerprint,
+        linkId: msg.linkId,
+      },
+    }
+    this.emergencyStopMessage = null
+  }
+
+  private onRemoteControlStatus(
+    msg: Extract<ControlMessage, { t: 'remote-control-status' }>,
+  ): void {
+    const current = this.remoteControl[msg.peerId]
+    if (current?.grantId) return
+    this.remoteControl = {
+      ...this.remoteControl,
+      [msg.peerId]: {
+        requestedMouse: false,
+        requestedKeyboard: false,
+        mouse: msg.mouse,
+        keyboard: msg.keyboard,
+        generation: 0,
+        grantId: '',
+        roomId: this.invite?.roomId ?? '',
+        presenterId: msg.presenterId,
+        controllerFingerprint: '',
+        linkId: '',
+      },
+    }
   }
 
   private onRemoteControlRevoke(
@@ -3119,6 +3577,11 @@ export class Room {
         mouse: false,
         keyboard: false,
         generation: msg.generation,
+        grantId: '',
+        roomId: this.remoteControl[msg.peerId]?.roomId ?? '',
+        presenterId: this.remoteControl[msg.peerId]?.presenterId ?? '',
+        controllerFingerprint: '',
+        linkId: '',
       },
     }
     if (msg.reason === 'emergency') {
@@ -3129,7 +3592,7 @@ export class Room {
   private async syncSidecarArm(): Promise<void> {
     if (!window.KiwiApi.remoteControl) return
     const active = this.isPresenter ? activeController(this.remoteControl) : null
-    if (!active) {
+    if (!active || !this.invite?.roomId || !active.state.grantId) {
       await window.KiwiApi.remoteControl.disarm().catch(() => undefined)
       await window.KiwiApi.remoteControl.releaseAll().catch(() => undefined)
       return
@@ -3139,7 +3602,7 @@ export class Room {
         mouse: active.state.mouse,
         keyboard: active.state.keyboard,
         generation: active.state.generation,
-        sessionId: this.invite?.roomId,
+        sessionId: this.invite.roomId,
         peerId: active.peerId,
       })
     } catch (error) {
@@ -3188,15 +3651,7 @@ export class Room {
   }
 
   private async wrapRemoteInput(msg: RemoteInputMessage): Promise<string | null> {
-    const action = outboundCryptoAction({
-      encryptable: true,
-      required: this.e2eeFailClosed(),
-      ready: this.appCryptoReady(),
-    })
-    if (action === 'queue' || action === 'passthrough') {
-      if (action === 'queue') return null
-      return serializeRemoteInputMessage(msg)
-    }
+    if (!this.appCryptoReady()) return null
     try {
       const encoded = new TextEncoder().encode(serializeRemoteInputMessage(msg))
       const sealed = await this.crypto!.encryptApplication('remote-input', encoded)
@@ -3213,7 +3668,7 @@ export class Room {
 
   private async unwrapRemoteInput(
     raw: string,
-  ): Promise<{ msg: RemoteInputMessage; sender: string | null } | null> {
+  ): Promise<{ msg: RemoteInputMessage; sender: string | null; domain: string } | null> {
     let value: unknown
     try {
       value = JSON.parse(raw)
@@ -3221,25 +3676,55 @@ export class Room {
       return null
     }
     const asControl = parseControlMessage(JSON.stringify(value))
-    if (asControl?.t === 'e2ee') {
-      if (!this.crypto?.isReady()) return null
-      try {
-        const plaintext = await this.crypto.decryptApplication(asControl)
-        const msg = parseRemoteInputMessage(new TextDecoder().decode(plaintext))
-        if (!msg) return null
-        return { msg, sender: asControl.sender }
-      } catch (error) {
-        debugLog.warn('room', 'dropped unauthenticated remote-input', error)
-        return null
-      }
-    }
-    if (dropPlaintextInbound({ encryptable: true, required: this.e2eeFailClosed() })) {
-      debugLog.warn('room', 'dropped plaintext remote-input in e2ee room')
+    if (asControl?.t !== 'e2ee' || asControl.domain !== 'remote-input') return null
+    if (!this.crypto?.isReady()) return null
+    try {
+      const plaintext = await this.crypto.decryptApplication(asControl)
+      const msg = parseRemoteInputMessage(new TextDecoder().decode(plaintext))
+      if (!msg) return null
+      return { msg, sender: asControl.sender, domain: asControl.domain }
+    } catch (error) {
+      debugLog.warn('room', 'dropped unauthenticated remote-input', error)
       return null
     }
-    const msg = parseRemoteInputMessage(raw)
-    if (!msg) return null
-    return { msg, sender: null }
+  }
+
+  private remoteInputAllowed(
+    link: PeerLink,
+    peerId: string,
+    msg: Extract<
+      RemoteInputMessage,
+      { t: 'pointer-move' | 'pointer-button' | 'pointer-wheel' | 'key' }
+    >,
+    domain: string,
+  ): boolean {
+    if (!this.isPresenter || !this.invite || !this.crypto?.isReady()) return false
+    const auth = this.auths.get(link.pendingId)
+    if (!auth?.boundPeerId || auth.boundPeerId !== peerId) return false
+    if (auth.phase !== 'ApplicationAuthorized' && auth.phase !== 'MlsMembershipVerified')
+      return false
+    if (
+      this.windowShare &&
+      (msg.t === 'pointer-move' || msg.t === 'pointer-button' || msg.t === 'pointer-wheel')
+    ) {
+      return false
+    }
+    const kind = msg.t === 'key' ? 'keyboard' : 'mouse'
+    return authorizeRemoteInput({
+      map: this.remoteControl,
+      peerId,
+      kind,
+      generation: msg.generation,
+      grantId: msg.grantId,
+      roomId: this.invite.roomId,
+      presenterId: this.presenterId,
+      fingerprint: this.seenFingerprints.get(peerId) ?? '',
+      linkId: link.pendingId,
+      isPresenter: true,
+      member: this.crypto.leafOf(peerId) !== undefined,
+      encrypted: true,
+      domain,
+    })
   }
 
   private async onRemoteInputRaw(
@@ -3248,47 +3733,33 @@ export class Room {
     channel: 'motion' | 'action',
   ): Promise<void> {
     if (!this.isPresenter) return
+    const generation = this.roomGeneration
     const peerId = link.remotePeerId
     if (!peerId) return
     const opened = await this.unwrapRemoteInput(raw)
-    if (!opened) return
-    const { msg, sender } = opened
-    if (sender && sender !== peerId) {
+    if (!opened || generation !== this.roomGeneration) return
+    const { msg, sender, domain } = opened
+    if (!sender || sender !== peerId) {
       debugLog.warn('remote-input', 'dropped; sender is not the transport peer', { sender, peerId })
       return
     }
     if (
-      msg.t === 'remote-control-request' ||
-      msg.t === 'remote-control-grant' ||
-      msg.t === 'remote-control-revoke'
+      msg.t !== 'pointer-move' &&
+      msg.t !== 'pointer-button' &&
+      msg.t !== 'pointer-wheel' &&
+      msg.t !== 'key'
     ) {
       return
     }
-    if (
-      this.windowShare &&
-      (msg.t === 'pointer-move' || msg.t === 'pointer-button' || msg.t === 'pointer-wheel')
-    ) {
-      return
-    }
+    if (!this.remoteInputAllowed(link, peerId, msg, domain)) return
     const kind = msg.t === 'key' ? 'keyboard' : 'mouse'
-    if (!inputMatchesGrant(this.remoteControl, peerId, kind, msg.generation)) {
-      debugLog.warn('remote-input', 'dropped; grant mismatch', {
-        t: msg.t,
-        peerId,
-        generation: msg.generation,
-      })
-      return
-    }
+    if (!inputMatchesGrant(this.remoteControl, peerId, kind, msg.generation, msg.grantId)) return
     const seq = acceptSeq(this.inboundRemoteSeq, peerId, channel, msg.seq)
-    if (!seq.ok) {
-      debugLog.warn('remote-input', 'dropped stale seq', {
-        t: msg.t,
-        seq: msg.seq,
-        channel,
-      })
+    if (!seq.ok) return
+    this.inboundRemoteSeq = seq.next
+    if (!this.remoteInputAllowed(link, peerId, msg, domain) || generation !== this.roomGeneration) {
       return
     }
-    this.inboundRemoteSeq = seq.next
     const api = window.KiwiApi.remoteControl
     if (!api) return
     if (msg.t === 'pointer-move') {
@@ -3548,6 +4019,7 @@ export class Room {
   }
 
   private async teardown(quiet: boolean): Promise<void> {
+    this.roomGeneration += 1
     await this.stopScreenRecording()
     this.quietClose = quiet
     this.clearVoteTimer()
@@ -3615,7 +4087,12 @@ export class Room {
     this.e2eeRequired = false
     this.verification = null
     this.invite = null
-    this.joinAuth = ''
+    this.macKey = null
+    this.auths.clear()
+    this.helloProfiles.clear()
+    this.queuedHelloAuth.clear()
+    this.usedProofs.clear()
+    this.deviceKeys.clear()
     this.bonjourCallId = null
     this.bonjourCallIds.clear()
     this.linkCallId.clear()
@@ -3624,7 +4101,7 @@ export class Room {
     this.pendingBonjourIceOut.clear()
     this.bonjourLocalSdpSent.clear()
     this.seenFingerprints.clear()
-    this.pendingKeyPackages.clear()
+    this.pendingKeyPackages = []
     this.pendingE2ee.clear()
     this.pendingOutbound = []
     this.addingMembers.clear()

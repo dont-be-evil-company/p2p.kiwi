@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, safeStorage, shell } from 'electron'
 import { loadOrCreateIdentity } from '../identityStore'
-import { decryptEnvelope, encryptEnvelope, encryptionPublicKey } from './envelope'
+import { DeviceTrust } from './deviceTrust'
+import { decodeDeviceKey, decryptEnvelope, encryptEnvelope } from './envelope'
 import { TrpcHttp } from './trpc'
 import type {
   BonjourContact,
@@ -17,7 +18,8 @@ import type {
   SignalType,
 } from './types'
 import { startAuthLoopback } from './loopback'
-import { eventsWsUrl, tokenFromBonjourAuthUrl } from './urls'
+import { LoginTransactions } from './loginTransaction'
+import { eventsWsUrl, parseBonjourAuthCallback } from './urls'
 import { BonjourServerErrorEnum } from './enums'
 
 const EVENTS_RECONNECT_MS = 2_000
@@ -80,6 +82,10 @@ export class BonjourClient {
   private eventsGeneration = 0
   private window: BrowserWindow | null = null
   private serverUrl = ''
+  private loginTx = new LoginTransactions()
+  private loopback: { close: () => void } | null = null
+  private deviceTrust = new DeviceTrust()
+  private seenSignals = new Set<string>()
   presence: PresenceStatus = 'offline'
 
   attachWindow(win: BrowserWindow): void {
@@ -102,9 +108,11 @@ export class BonjourClient {
     const next = serverUrl.replace(/\/$/, '')
     const changed = Boolean(this.serverUrl) && this.serverUrl !== next
     this.serverUrl = next
+    this.loadPins()
     this.http = new TrpcHttp(this.serverUrl)
     this.token = await readToken()
     if (changed) {
+      this.cancelLogin()
       this.deskSecret = null
       this.inviteCallIds.clear()
       await persistDesk(null)
@@ -115,8 +123,9 @@ export class BonjourClient {
   }
 
   async handleAuthUrl(url: string): Promise<void> {
-    const token = tokenFromBonjourAuthUrl(url)
-    if (token) await this.handleAuthToken(token)
+    const parsed = parseBonjourAuthCallback(url)
+    if (!parsed) return
+    await this.finishLogin(parsed)
   }
 
   async handleAuthToken(token: string): Promise<void> {
@@ -144,16 +153,65 @@ export class BonjourClient {
   }
 
   private async openLogin(): Promise<void> {
-    const loopback = await startAuthLoopback((token) => {
-      void this.handleAuthToken(token).catch((error) => console.error('bonjour auth', error))
-    })
-    const login = new URL(`${this.serverUrl}/login`)
-    login.searchParams.set('electron', '1')
+    if (!this.serverUrl) return
+    this.cancelLogin()
+    const started = this.loginTx.start(this.serverUrl, Date.now())
+    const loopback = await startAuthLoopback((callback) => this.finishLogin(callback))
+    if (this.loginTx.activeState() !== started.state) {
+      loopback.close()
+      return
+    }
+    this.loopback = loopback
+    const login = new URL(`${this.serverUrl}/auth/electron/start`)
+    login.searchParams.set('state', started.state)
+    login.searchParams.set('code_challenge', started.challenge)
+    login.searchParams.set('code_challenge_method', 'S256')
     login.searchParams.set('loopback', loopback.url)
     void shell.openExternal(login.toString())
   }
 
+  cancelLogin(): void {
+    this.loginTx.invalidate()
+    this.loopback?.close()
+    this.loopback = null
+  }
+
+  private async finishLogin(callback: { code: string; state: string }): Promise<boolean> {
+    if (!this.http || !this.serverUrl) return false
+    const taken = this.loginTx.tryConsume({
+      ...callback,
+      origin: this.serverUrl,
+      now: Date.now(),
+      route: 'bonjour-auth',
+    })
+    if (taken.ok === false) return false
+    try {
+      const response = await fetch(`${taken.grant.origin}/auth/electron/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          code: callback.code,
+          state: taken.grant.state,
+          code_verifier: taken.grant.verifier,
+        }),
+      })
+      if (!response.ok) return false
+      const body = (await response.json()) as { token?: string }
+      if (!body.token) return false
+      const me = await this.http.query<BonjourMe>(body.token, 'account.me')
+      if (!me?.userId) return false
+      await this.handleAuthToken(body.token)
+      this.loopback?.close()
+      this.loopback = null
+      return true
+    } catch (error) {
+      console.error('bonjour auth', error)
+      return false
+    }
+  }
+
   logout(): void {
+    this.cancelLogin()
     this.token = null
     persistToken(null)
     this.disconnectEvents()
@@ -187,11 +245,11 @@ export class BonjourClient {
   private async helloDesk(): Promise<void> {
     await this.enqueueDesk(async () => {
       if (!this.http) return
-      const { publicX } = await this.identityKeys()
+      const { publicB64 } = await this.identityMaterial()
       const result = await this.http.mutate<{ deskId: string; secret: string }>(
         this.token,
         'invites.hello',
-        { devicePublicKey: publicX },
+        { devicePublicKey: publicB64 },
         this.deskSecret,
       )
       const secretChanged = result.secret !== this.deskSecret
@@ -212,17 +270,59 @@ export class BonjourClient {
     }
   }
 
-  private async identityKeys(): Promise<{ secret: string; publicX: string }> {
+  private async identityMaterial(): Promise<{
+    secret: Uint8Array
+    publicKey: Uint8Array
+    publicB64: string
+  }> {
     const identity = await loadOrCreateIdentity()
-    const secret = Buffer.from(identity.privateKey).toString('base64')
-    const publicX = encryptionPublicKey(Buffer.from(identity.publicKey).toString('base64'))
-    return { secret, publicX }
+    return {
+      secret: identity.privateKey,
+      publicKey: identity.publicKey,
+      publicB64: Buffer.from(identity.publicKey).toString('base64'),
+    }
+  }
+
+  private pinsPath(): string {
+    return join(app.getPath('userData'), 'device-pins.json')
+  }
+
+  private loadPins(): void {
+    try {
+      if (!existsSync(this.pinsPath())) return
+      this.deviceTrust.load(JSON.parse(readFileSync(this.pinsPath(), 'utf8')))
+    } catch {
+      /* a missing or unreadable pin file starts empty */
+    }
+  }
+
+  private savePins(): void {
+    mkdirSync(app.getPath('userData'), { recursive: true })
+    writeFileSync(this.pinsPath(), JSON.stringify(this.deviceTrust.export()), { mode: 0o600 })
+  }
+
+  private noteDeviceKey(peerId: string, encoded: unknown, verified = false): void {
+    if (typeof encoded !== 'string') return
+    const decision = verified
+      ? this.deviceTrust.pinVerified(peerId, encoded)
+        ? 'pinned'
+        : 'invalid'
+      : this.deviceTrust.observe(peerId, encoded)
+    if (decision === 'pinned' || decision === 'held') this.savePins()
+  }
+
+  pinInviteCoordinator(url: string): void {
+    const hash = url.split('#')[1]
+    if (!hash) return
+    const [roomId, , coordinator] = decodeURIComponent(hash).split('.')
+    if (!roomId || !coordinator) return
+    this.noteDeviceKey(`invite:${roomId}`, coordinator, true)
   }
 
   async publishDeviceKey(): Promise<void> {
     const { token, http } = this.require()
-    const { publicX } = await this.identityKeys()
-    await http.mutate(token, 'account.setDevicePublicKey', { devicePublicKey: publicX })
+    const { publicB64 } = await this.identityMaterial()
+    await http.mutate(token, 'account.setDevicePublicKey', { devicePublicKey: publicB64 })
   }
 
   async me(): Promise<BonjourMe | BonjourServerError> {
@@ -273,7 +373,9 @@ export class BonjourClient {
 
   async contacts(): Promise<BonjourContact[]> {
     const { token, http } = this.require()
-    return http.query(token, 'contacts.list')
+    const rows = await http.query<BonjourContact[]>(token, 'contacts.list')
+    for (const row of rows) this.noteDeviceKey(row.userId, row.devicePublicKey)
+    return rows
   }
 
   async incoming(): Promise<BonjourRequest[]> {
@@ -375,6 +477,7 @@ export class BonjourClient {
       secret,
     )
     this.inviteCallIds.add(result.callId)
+    this.noteDeviceKey(result.peer.userId, result.peer.devicePublicKey)
     return result
   }
 
@@ -408,10 +511,16 @@ export class BonjourClient {
     peerPublicKey: string,
     payload: PlainSignal,
   ): Promise<unknown> {
-    const { secret } = await this.identityKeys()
+    if (!this.deviceTrust.allows(peerPublicKey)) throw new Error('device key is not pinned')
+    const recipientPublicKey = decodeDeviceKey(peerPublicKey)
+    if (!recipientPublicKey) throw new Error('device key is not pinned')
+    const identity = await this.identityMaterial()
     const ciphertext = encryptEnvelope({
-      senderEd25519SecretB64: secret,
-      recipientPublicKeyB64: peerPublicKey,
+      senderSecret: identity.secret,
+      senderPublicKey: identity.publicKey,
+      recipientPublicKey,
+      callId,
+      signalType: type,
       payload,
     })
     if (this.inviteCallIds.has(callId)) {
@@ -422,11 +531,23 @@ export class BonjourClient {
     return http.mutate(token, 'calls.signal', { callId, type, ciphertext })
   }
 
-  async decryptSignal(ciphertext: string): Promise<PlainSignal> {
-    const { secret } = await this.identityKeys()
+  async decryptSignal(
+    ciphertext: string,
+    callId: string,
+    signalType: string,
+    senderId: string,
+  ): Promise<PlainSignal | null> {
+    const expected = decodeDeviceKey(this.deviceTrust.expected(senderId) ?? '')
+    if (!expected) return null
+    const identity = await this.identityMaterial()
     return decryptEnvelope({
-      recipientEd25519SecretB64: secret,
+      recipientSecret: identity.secret,
+      recipientPublicKey: identity.publicKey,
+      expectedSenderPublicKey: expected,
+      callId,
+      signalType,
       ciphertextB64: ciphertext,
+      seen: this.seenSignals,
     }) as PlainSignal
   }
 
@@ -456,11 +577,27 @@ export class BonjourClient {
   }
 
   private async dispatchEvent(payload: BonjourEvent): Promise<void> {
+    if (payload.type === 'incoming-call') {
+      this.noteDeviceKey(String(payload.fromUserId ?? ''), payload.devicePublicKey)
+    }
+    if (payload.type === 'invite-redeemed') {
+      this.noteDeviceKey(String(payload.peerId ?? ''), payload.devicePublicKey)
+    }
     if (payload.type === 'signal') {
+      const callId = typeof payload.callId === 'string' ? payload.callId : ''
+      const signalType = typeof payload.signalType === 'string' ? payload.signalType : ''
+      const senderId = typeof payload.senderId === 'string' ? payload.senderId : ''
       try {
-        payload.plain = await this.decryptSignal(await this.signalCiphertext(payload))
+        const plain = await this.decryptSignal(
+          await this.signalCiphertext(payload),
+          callId,
+          signalType,
+          senderId,
+        )
+        if (!plain) return
+        payload.plain = plain
       } catch {
-        payload.plain = null
+        return
       }
     }
     this.emit('bonjour:event', payload)

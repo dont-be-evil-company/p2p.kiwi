@@ -43,6 +43,17 @@
 				>, Chat, Voice, Screenshare, Remote-Controls, a P2P mesh network and completely free and
 				open-source.
 			</p>
+			<p class="py-6">
+				Big shout out to <a class="link link-accent" href="https://qedix.qohere.ai/"
+					>Qedix by Qohere</a
+				>
+				who helped to fix some
+				<a
+					class="link link-accent"
+					href="https://github.com/dont-be-evil-company/p2p.kiwi/releases/tag/v3.11.0"
+					>nasty security related issues</a
+				>.
+			</p>
 			<div class="flex flex-wrap justify-center gap-3">
 				<a href="/install"><button class="btn btn-accent">Install</button></a>
 				<a href="/screenshots"> <button class="btn btn-primary">Screenshots</button></a>

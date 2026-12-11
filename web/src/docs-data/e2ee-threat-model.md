@@ -57,6 +57,16 @@ connection metadata.
   still leave that machine only on the E2EE `remote-input` channel.
 - The sidecar has no network listener and does not learn room
   membership or MLS state.
+- Invite authentication is a per-connection HMAC over protocol version, room id, both challenges, both peer ids, both device keys, and the KeyPackage digest. Knowing the invite secret does not grant coordinator or presenter authority.
+- Remote-control grants name the room, presenter, controller device, and link. A grant is delivered only to that controller. Other members receive status without a grant id.
+- Bonjour login uses a short-lived PKCE transaction. The session token is not put in a callback URL.
+- Bonjour signaling envelopes are version 1, signed by the sender device key, and encrypted to the pinned recipient key. The AES key is derived with HKDF. It is not the raw X25519 shared secret.
+
+## Device trust
+
+The first device key supplied by the Bonjour server for a peer is pinned and marked unverified. A later change is held until the user confirms it. A coordinator key carried in a direct invite is stored as verified.
+
+A malicious signaling server can substitute a device key on first contact. This design does not prevent that.
 
 ## Non-goals
 

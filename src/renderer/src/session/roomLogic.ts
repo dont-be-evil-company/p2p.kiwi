@@ -230,7 +230,13 @@ export const authorizeControl = (
     case 'remote-control-grant':
       if (ctx.sender !== ctx.presenterId) return 'reject'
       if (!msg.peerId || msg.peerId === ctx.sender) return 'reject'
+      if (!memberIncluded(ctx.memberIds, msg.peerId)) return 'reject'
       if (!msg.mouse && !msg.keyboard) return 'reject'
+      if (!msg.grantId || msg.roomId.length === 0) return 'reject'
+      return 'accept'
+    case 'remote-control-status':
+      if (ctx.sender !== ctx.presenterId) return 'reject'
+      if (!msg.peerId || msg.peerId === ctx.sender) return 'reject'
       return 'accept'
     case 'remote-control-revoke':
       if (ctx.sender === ctx.presenterId || msg.peerId === ctx.sender) return 'accept'

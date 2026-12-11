@@ -37,15 +37,26 @@ describe('incoming Bonjour call signals', () => {
   it('keeps an mls-invite until the offer arrives', () => {
     const withInvite = mergeIncomingCallSignal(incoming, {
       callId: 'call-1',
-      plain: { type: 'mls-invite', invite: { roomId: 'room', bootstrapSecret: 'secret' } },
+      plain: {
+        type: 'mls-invite',
+        invite: { roomId: 'room', bootstrapSecret: 'secret', coordinatorPublicKey: 'coord' },
+      },
     })
-    expect(withInvite.invite).toEqual({ roomId: 'room', bootstrapSecret: 'secret' })
+    expect(withInvite.invite).toEqual({
+      roomId: 'room',
+      bootstrapSecret: 'secret',
+      coordinatorPublicKey: 'coord',
+    })
     const withOffer = mergeIncomingCallSignal(withInvite, {
       callId: 'call-1',
       plain: { type: 'offer', sdp: { type: 'offer', sdp: 'v=0' } },
     })
     expect(withOffer.offer).toEqual({ type: 'offer', sdp: 'v=0' })
-    expect(withOffer.invite).toEqual({ roomId: 'room', bootstrapSecret: 'secret' })
+    expect(withOffer.invite).toEqual({
+      roomId: 'room',
+      bootstrapSecret: 'secret',
+      coordinatorPublicKey: 'coord',
+    })
   })
 
   it('uses the invite attached to the offer', () => {
@@ -54,10 +65,14 @@ describe('incoming Bonjour call signals', () => {
       plain: {
         type: 'offer',
         sdp: { type: 'offer', sdp: 'v=0' },
-        invite: { roomId: 'room', bootstrapSecret: 'secret' },
+        invite: { roomId: 'room', bootstrapSecret: 'secret', coordinatorPublicKey: 'coord' },
       },
     })
-    expect(withOffer.invite).toEqual({ roomId: 'room', bootstrapSecret: 'secret' })
+    expect(withOffer.invite).toEqual({
+      roomId: 'room',
+      bootstrapSecret: 'secret',
+      coordinatorPublicKey: 'coord',
+    })
   })
 })
 

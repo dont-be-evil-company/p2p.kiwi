@@ -29,6 +29,21 @@ export type RemoteControlGrantMessage = {
   mouse: boolean
   keyboard: boolean
   generation: number
+  grantId: string
+  roomId: string
+  presenterId: string
+  controllerFingerprint: string
+  linkId: string
+}
+
+/** Display-only. Carries no grant id and no generation, so it cannot authorize input. */
+export type RemoteControlStatusMessage = {
+  t: 'remote-control-status'
+  v: typeof REMOTE_INPUT_VERSION
+  peerId: string
+  presenterId: string
+  mouse: boolean
+  keyboard: boolean
 }
 
 export type RemoteControlRevokeMessage = {
@@ -47,6 +62,7 @@ export type RemotePointerMove = {
   t: 'pointer-move'
   v: typeof REMOTE_INPUT_VERSION
   generation: number
+  grantId: string
   seq: number
   sourceId?: string
   x: number
@@ -57,6 +73,7 @@ export type RemotePointerButton = {
   t: 'pointer-button'
   v: typeof REMOTE_INPUT_VERSION
   generation: number
+  grantId: string
   seq: number
   button: RemotePointerButtonName
   action: RemotePointerAction
@@ -66,6 +83,7 @@ export type RemotePointerWheel = {
   t: 'pointer-wheel'
   v: typeof REMOTE_INPUT_VERSION
   generation: number
+  grantId: string
   seq: number
   deltaX: number
   deltaY: number
@@ -82,6 +100,7 @@ export type RemoteKeyEvent = {
   t: 'key'
   v: typeof REMOTE_INPUT_VERSION
   generation: number
+  grantId: string
   seq: number
   action: RemoteKeyAction
   code: PortableKeyCode
@@ -94,6 +113,7 @@ export type RemoteKeyEvent = {
 export type RemoteInputMessage =
   | RemoteControlRequestMessage
   | RemoteControlGrantMessage
+  | RemoteControlStatusMessage
   | RemoteControlRevokeMessage
   | RemotePointerMove
   | RemotePointerButton
@@ -147,7 +167,29 @@ export const isRemoteControlGrantMessage = (value: unknown): value is RemoteCont
     isString(value.peerId) &&
     isBool(value.mouse) &&
     isBool(value.keyboard) &&
-    isFiniteNumber(value.generation)
+    isFiniteNumber(value.generation) &&
+    isString(value.grantId) &&
+    value.grantId.length > 0 &&
+    isString(value.roomId) &&
+    isString(value.presenterId) &&
+    isString(value.controllerFingerprint) &&
+    isString(value.linkId)
+  )
+}
+
+export const isRemoteControlStatusMessage = (
+  value: unknown,
+): value is RemoteControlStatusMessage => {
+  if (!isRecord(value)) return false
+  return (
+    value.t === 'remote-control-status' &&
+    value.v === REMOTE_INPUT_VERSION &&
+    isString(value.peerId) &&
+    isString(value.presenterId) &&
+    isBool(value.mouse) &&
+    isBool(value.keyboard) &&
+    !('grantId' in value) &&
+    !('generation' in value)
   )
 }
 
@@ -183,6 +225,7 @@ export const isRemotePointerMove = (value: unknown): value is RemotePointerMove 
     value.t === 'pointer-move' &&
     value.v === REMOTE_INPUT_VERSION &&
     isFiniteNumber(value.generation) &&
+    isString(value.grantId) &&
     isFiniteNumber(value.seq) &&
     isFiniteNumber(value.x) &&
     isFiniteNumber(value.y) &&
@@ -196,6 +239,7 @@ export const isRemotePointerButton = (value: unknown): value is RemotePointerBut
     value.t === 'pointer-button' &&
     value.v === REMOTE_INPUT_VERSION &&
     isFiniteNumber(value.generation) &&
+    isString(value.grantId) &&
     isFiniteNumber(value.seq) &&
     isButton(value.button) &&
     isPointerAction(value.action)
@@ -208,6 +252,7 @@ export const isRemotePointerWheel = (value: unknown): value is RemotePointerWhee
     value.t === 'pointer-wheel' &&
     value.v === REMOTE_INPUT_VERSION &&
     isFiniteNumber(value.generation) &&
+    isString(value.grantId) &&
     isFiniteNumber(value.seq) &&
     isFiniteNumber(value.deltaX) &&
     isFiniteNumber(value.deltaY)
@@ -220,6 +265,7 @@ export const isRemoteKeyEvent = (value: unknown): value is RemoteKeyEvent => {
     value.t !== 'key' ||
     value.v !== REMOTE_INPUT_VERSION ||
     !isFiniteNumber(value.generation) ||
+    !isString(value.grantId) ||
     !isFiniteNumber(value.seq) ||
     !isPointerAction(value.action) ||
     !isPortableKeyCode(value.code)

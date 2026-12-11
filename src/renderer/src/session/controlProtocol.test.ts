@@ -216,10 +216,11 @@ describe('controlProtocol', () => {
         backgroundColor: '#fff',
         crypto: {
           e2eeProtocol: 'mls-v1',
-          protocolVersion: 2,
+          protocolVersion: 3,
           mediaE2EE: ['sframe-rfc9605'],
           fingerprint: 'abc',
-          joinAuth: 'auth',
+          challenge: 'challenge',
+          devicePublicKey: 'device-key',
           e2eeRequired: true,
         },
       }),
@@ -366,6 +367,11 @@ describe('controlProtocol', () => {
         mouse: true,
         keyboard: false,
         generation: 3,
+        grantId: 'g1',
+        roomId: 'room',
+        presenterId: 'host',
+        controllerFingerprint: 'fp',
+        linkId: 'link',
       }),
     )
     expect(grant?.t).toBe('remote-control-grant')

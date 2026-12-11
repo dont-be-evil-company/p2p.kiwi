@@ -6,6 +6,19 @@ export type PeerRemoteControlState = {
   mouse: boolean
   keyboard: boolean
   generation: number
+  grantId: string
+  roomId: string
+  presenterId: string
+  controllerFingerprint: string
+  linkId: string
+}
+
+export type GrantBinding = {
+  grantId: string
+  roomId: string
+  presenterId: string
+  controllerFingerprint: string
+  linkId: string
 }
 
 export type RemoteControlMap = Record<string, PeerRemoteControlState>
@@ -16,6 +29,11 @@ export const emptyPeerRemoteControl = (): PeerRemoteControlState => ({
   mouse: false,
   keyboard: false,
   generation: 0,
+  grantId: '',
+  roomId: '',
+  presenterId: '',
+  controllerFingerprint: '',
+  linkId: '',
 })
 
 export const getPeerRemoteControl = (
@@ -50,6 +68,7 @@ export const grantRemoteControlState = (
   map: RemoteControlMap,
   peerId: string,
   grant: RemoteControlGrant,
+  binding?: Partial<GrantBinding>,
 ): RemoteControlMap => {
   const next: RemoteControlMap = { ...map }
   for (const id of grantedPeerIds(next)) {
@@ -61,6 +80,7 @@ export const grantRemoteControlState = (
       keyboard: false,
       requestedMouse: false,
       requestedKeyboard: false,
+      grantId: '',
       generation: prev.generation + 1,
     }
   }
@@ -71,6 +91,11 @@ export const grantRemoteControlState = (
     mouse: grant.mouse,
     keyboard: grant.keyboard,
     generation: prev.generation + 1,
+    grantId: binding?.grantId ?? prev.grantId,
+    roomId: binding?.roomId ?? prev.roomId,
+    presenterId: binding?.presenterId ?? prev.presenterId,
+    controllerFingerprint: binding?.controllerFingerprint ?? prev.controllerFingerprint,
+    linkId: binding?.linkId ?? prev.linkId,
   }
   return next
 }
@@ -90,6 +115,7 @@ export const revokeRemoteControlState = (
       requestedKeyboard: false,
       mouse: false,
       keyboard: false,
+      grantId: '',
       generation: prev.generation + 1,
     },
   }
@@ -104,6 +130,7 @@ export const revokeAllRemoteControlState = (map: RemoteControlMap): RemoteContro
       requestedKeyboard: false,
       mouse: false,
       keyboard: false,
+      grantId: '',
       generation: prev.generation + 1,
     }
   }
@@ -128,11 +155,40 @@ export const inputMatchesGrant = (
   peerId: string,
   kind: 'mouse' | 'keyboard',
   generation: number,
+  grantId?: string,
 ): boolean => {
   const state = map[peerId]
   if (!state) return false
   if (state.generation !== generation) return false
+  if (grantId !== undefined && state.grantId !== grantId) return false
   return kind === 'mouse' ? state.mouse : state.keyboard
+}
+
+export const authorizeRemoteInput = (opts: {
+  map: RemoteControlMap
+  peerId: string
+  kind: 'mouse' | 'keyboard'
+  generation: number
+  grantId: string
+  roomId: string
+  presenterId: string
+  fingerprint: string
+  linkId: string
+  isPresenter: boolean
+  member: boolean
+  encrypted: boolean
+  domain: string
+}): boolean => {
+  if (!opts.encrypted || opts.domain !== 'remote-input') return false
+  if (!opts.isPresenter || !opts.member || !opts.roomId || !opts.grantId) return false
+  const state = opts.map[opts.peerId]
+  if (!state?.grantId || state.grantId !== opts.grantId) return false
+  if (state.generation !== opts.generation) return false
+  if (state.roomId !== opts.roomId || state.presenterId !== opts.presenterId) return false
+  if (state.controllerFingerprint !== opts.fingerprint) return false
+  if (state.linkId !== opts.linkId) return false
+  if (opts.kind === 'mouse' && state.mouse) return true
+  return opts.kind === 'keyboard' && state.keyboard
 }
 
 export const activeController = (

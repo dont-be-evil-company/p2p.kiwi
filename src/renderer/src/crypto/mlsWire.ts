@@ -39,6 +39,16 @@ export const decodeMlsFrame = (data: ArrayBuffer | Uint8Array | string): MlsFram
 }
 
 export const MLS_CHUNK_SIZE = 8000
+export const MLS_ASSEMBLER_MAX_PENDING = 32
+export const MLS_ASSEMBLER_MAX_CHUNKS = 64
+export const MLS_ASSEMBLER_MAX_BYTES = 256_000
+export const MLS_ASSEMBLER_TTL_MS = 30_000
+
+export const mlsKindMatchesWire = (kind: MlsFrameKind, wireformat: string): boolean => {
+  if (kind === 'key-package') return wireformat === 'mls_key_package'
+  if (kind === 'welcome') return wireformat === 'mls_welcome'
+  return wireformat === 'mls_public_message'
+}
 
 export type MlsChunk = {
   id: string
@@ -71,10 +81,12 @@ export const chunkMlsFrame = (frame: MlsFrame, chunkSize = MLS_CHUNK_SIZE): MlsC
 }
 
 export class MlsAssembler {
-  private pending = new Map<string, { chunks: MlsChunk[]; n: number }>()
+  private pending = new Map<string, { chunks: MlsChunk[]; n: number; bytes: number; at: number }>()
 
-  push(chunk: MlsChunk): MlsFrame | null {
+  push(chunk: MlsChunk, now = Date.now()): MlsFrame | null {
+    this.evict(now)
     if (chunk.n === 1) {
+      if (chunk.part.length > MLS_ASSEMBLER_MAX_BYTES) return null
       return {
         kind: chunk.kind,
         from: chunk.from,
@@ -83,7 +95,21 @@ export class MlsAssembler {
         body: chunk.part,
       }
     }
-    const entry = this.pending.get(chunk.id) ?? { chunks: [], n: chunk.n }
+    if (chunk.n < 1 || chunk.n > MLS_ASSEMBLER_MAX_CHUNKS) return null
+    if (chunk.i < 0 || chunk.i >= chunk.n) return null
+    const existing = this.pending.get(chunk.id)
+    if (!existing && this.pending.size >= MLS_ASSEMBLER_MAX_PENDING) return null
+    const entry = existing ?? { chunks: [], n: chunk.n, bytes: 0, at: now }
+    if (entry.n !== chunk.n) return null
+    const previous = entry.chunks[chunk.i]
+    if (!previous) {
+      const nextBytes = entry.bytes + chunk.part.length
+      if (nextBytes > MLS_ASSEMBLER_MAX_BYTES) {
+        this.pending.delete(chunk.id)
+        return null
+      }
+      entry.bytes = nextBytes
+    }
     entry.chunks[chunk.i] = chunk
     this.pending.set(chunk.id, entry)
     if (entry.chunks.filter(Boolean).length < entry.n) return null
@@ -94,6 +120,12 @@ export class MlsAssembler {
       to: chunk.to,
       fingerprint: chunk.fingerprint,
       body: entry.chunks.map((item) => item.part).join(''),
+    }
+  }
+
+  private evict(now: number): void {
+    for (const [id, entry] of this.pending) {
+      if (now - entry.at > MLS_ASSEMBLER_TTL_MS) this.pending.delete(id)
     }
   }
 }

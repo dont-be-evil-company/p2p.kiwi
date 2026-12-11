@@ -50,6 +50,8 @@ type PeerLinkOptions = {
   pendingId: string
   isOfferer: boolean
   remotePeerId?: string | null
+  expectedPeerId?: string | null
+  sessionKind?: 'invite-coordinator' | 'invite-joiner' | 'mesh'
   events: PeerLinkEvents
   mediaE2ee?: MediaE2EE | null
   requireMediaE2ee?: boolean
@@ -60,7 +62,9 @@ export class PeerLink {
   readonly pendingId: string
   readonly localPeerId: string
   readonly createdAt = Date.now()
+  readonly sessionKind: 'invite-coordinator' | 'invite-joiner' | 'mesh'
   remotePeerId: string | null
+  expectedPeerId: string | null
   readonly pc: RTCPeerConnection
   established = false
   private control: RTCDataChannel | null = null
@@ -95,7 +99,9 @@ export class PeerLink {
   constructor(opts: PeerLinkOptions) {
     this.pendingId = opts.pendingId
     this.localPeerId = opts.localPeerId
+    this.sessionKind = opts.sessionKind ?? 'invite-coordinator'
     this.remotePeerId = opts.remotePeerId ?? null
+    this.expectedPeerId = opts.expectedPeerId ?? null
     this.events = opts.events
     this.mediaE2ee = opts.mediaE2ee ?? null
     this.requireMediaE2ee = Boolean(opts.requireMediaE2ee)
@@ -194,7 +200,8 @@ export class PeerLink {
   }
 
   get polite(): boolean {
-    return this.remotePeerId !== null && this.localPeerId > this.remotePeerId
+    const remote = this.remotePeerId ?? this.expectedPeerId
+    return remote !== null && this.localPeerId > remote
   }
 
   get isControlOpen(): boolean {

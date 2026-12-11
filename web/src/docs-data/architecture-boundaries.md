@@ -40,7 +40,7 @@ and user-configurable.
 - Cursor capture (normalized 0..1): `src/renderer/src/SessionStage.svelte`
 - Electron cursor fallback window: `src/main/cursors.ts`
 
-Control message types today: `hello`, `roster`, `mesh-offer`,
+Control message types today: `hello`, `hello-auth`, `roster`, `mesh-offer`,
 `mesh-answer`, `vote-start`, `vote-cast`, `vote-result`,
 `presenter-changed`, `peer-left`, `coordinator-handoff`,
 `session-ended`, `cursor`, `cursor-ping`, `chat`, `camera-state`.
@@ -87,7 +87,15 @@ controller mouse (renderer video element)
 
 Grant/request/revoke messages travel on the `control` channel with the
 same `remote-input` application domain. The presenter/host is the only
-authority. Grants are ephemeral room state.
+authority. A grant is an object bound to the room, presenter, controller
+fingerprint, and link, and the actionable copy is sent only to that
+controller. The bridge checks the grant again immediately before each
+sidecar write. Grants are ephemeral room state.
+
+Bonjour login state lives in the main process for one transaction.
+Custom-protocol and loopback callbacks share that check. Signaling
+envelopes are signed in the main process and decrypted only against a
+pinned sender key. Invalid signals are not forwarded to the renderer.
 
 The physical emergency hotkey is handled inside the sidecar. The first
 disarm and key-release must not depend on Electron responding.

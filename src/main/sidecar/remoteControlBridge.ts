@@ -218,10 +218,10 @@ export class RemoteControlBridge {
 
   async disarm(): Promise<void> {
     this.pendingMove = null
+    this.failClosed(false)
     if (this.sidecar.isStarted()) {
       await this.sidecar.send('remote-control-disarm', {}).catch(() => undefined)
     }
-    this.failClosed(false)
   }
 
   async releaseAll(): Promise<void> {
@@ -248,7 +248,7 @@ export class RemoteControlBridge {
     if (!parsed) return
     if (this.pointerBlocked()) return
     if (!this.armed || !this.mouse) return
-    if (parsed.generation !== this.generation && this.generation !== 0) return
+    if (!this.generationMatches(parsed.generation)) return
     if (!this.pointerRate.allow()) return
     const source = this.getSource()
     if (!source) return
@@ -265,8 +265,9 @@ export class RemoteControlBridge {
     if (!parsed) return
     if (this.pointerBlocked()) return
     if (!this.armed || !this.mouse) return
-    if (parsed.generation !== this.generation && this.generation !== 0) return
+    if (!this.generationMatches(parsed.generation)) return
     if (parsed.action !== 'up' && !this.buttonRate.allow()) return
+    if (!this.armed || !this.mouse || !this.generationMatches(parsed.generation)) return
     await this.sidecar.send('pointer-button', {
       button: BUTTON_IDS[parsed.button],
       down: parsed.action === 'down' ? 1 : 0,
@@ -279,26 +280,28 @@ export class RemoteControlBridge {
     if (!parsed) return
     if (this.pointerBlocked()) return
     if (!this.armed || !this.mouse) return
-    if (parsed.generation !== this.generation && this.generation !== 0) return
+    if (!this.generationMatches(parsed.generation)) return
     if (!this.wheelRate.allow()) return
-    this.enqueueActionInject(() =>
-      this.sidecar.send('pointer-wheel', {
+    this.enqueueActionInject(async () => {
+      if (!this.armed || !this.mouse || !this.generationMatches(parsed.generation)) return
+      await this.sidecar.send('pointer-wheel', {
         deltaX: parsed.deltaX,
         deltaY: parsed.deltaY,
         ...this.grantStamp(),
-      }),
-    )
+      })
+    })
   }
 
   async key(input: unknown): Promise<void> {
     const parsed = parseKey(input)
     if (!parsed) return
     if (!this.armed || !this.keyboard) return
-    if (parsed.generation !== this.generation && this.generation !== 0) return
+    if (!this.generationMatches(parsed.generation)) return
     if (parsed.action !== 'up' && !this.keyRate.allow()) return
     const code = portableKeyId(parsed.code)
-    this.enqueueActionInject(() =>
-      this.sidecar.send('keyboard-event', {
+    this.enqueueActionInject(async () => {
+      if (!this.armed || !this.keyboard || !this.generationMatches(parsed.generation)) return
+      await this.sidecar.send('keyboard-event', {
         keyCode: code,
         down: parsed.action === 'down' ? 1 : 0,
         location: parsed.location ?? 0,
@@ -310,8 +313,13 @@ export class RemoteControlBridge {
           meta: Boolean(parsed.modifiers?.meta),
         },
         ...this.grantStamp(),
-      }),
-    )
+      })
+    })
+  }
+
+  private generationMatches(generation: number): boolean {
+    if (this.sessionId !== '' || this.peerId !== '') return generation === this.generation
+    return this.generation === 0 || generation === this.generation
   }
 
   private pointerBlocked(): boolean {
