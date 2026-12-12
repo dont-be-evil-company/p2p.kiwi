@@ -11,7 +11,10 @@ overrides:
   cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
   cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
   cross-spawn@>=7.0.4 <7.1.0: ^7.1.0
-  glob@<=14.0.5: ^14.0.6
+  # glob 10+ is promise-based. glob 7-9 are callbacks, and @electron/asar 3
+  # promisifies them. Forcing those onto 14 makes the universal macOS merge
+  # exit 0 before dist/mac-universal exists.
+  glob@>=10.0.0 <=14.0.5: ^14.0.6
   minimatch@>=7.0.0 <11.0.1: ^11.0.1
   minimatch@>=7.4.0 <=11.0.7: ^11.0.8
   tar@<8.0.0: ^8.0.0
