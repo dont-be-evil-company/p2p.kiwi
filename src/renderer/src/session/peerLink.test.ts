@@ -90,6 +90,36 @@ const events = {
   onNegotiationOffer: vi.fn(),
 }
 
+describe('PeerLink negotiation', () => {
+  it('sends a screen renegotiation after the remote peer becomes known', async () => {
+    const onNegotiationOffer = vi.fn()
+    const link = new PeerLink({
+      rtcConfig: { iceServers: [] },
+      localPeerId: 'local',
+      pendingId: 'pending',
+      isOfferer: true,
+      events: { ...events, onNegotiationOffer },
+    })
+    link.markEstablished()
+    const pc = link.pc as unknown as {
+      setLocalDescription: () => Promise<void>
+      localDescription: RTCSessionDescriptionInit | null
+      onnegotiationneeded: ((ev: Event) => void) | null
+    }
+    pc.setLocalDescription = async () => {
+      pc.localDescription = { type: 'offer', sdp: 'reneg' }
+    }
+    pc.onnegotiationneeded?.(new Event('negotiationneeded'))
+    await Promise.resolve()
+    expect(onNegotiationOffer).not.toHaveBeenCalled()
+    link.remotePeerId = 'peer'
+    link.flushNegotiation()
+    await vi.waitFor(() => {
+      expect(onNegotiationOffer).toHaveBeenCalledWith({ type: 'offer', sdp: 'reneg' })
+    })
+  })
+})
+
 describe('PeerLink video senders', () => {
   it('keeps display and camera tracks on separate senders', async () => {
     const link = new PeerLink({

@@ -9,7 +9,12 @@ import {
   verifyDeviceProof,
   verifyInviteProof,
 } from '../crypto/inviteProof'
-import { admitKeyPackage, enqueueKeyPackage, packagesForLink } from './mlsAdmission'
+import {
+  admitKeyPackage,
+  enqueueKeyPackage,
+  keyPackageAwaitingAuth,
+  packagesForLink,
+} from './mlsAdmission'
 import { controlPermitted } from './controlGate'
 import { acceptRemoteProof, bindPeer, claimHello, noteMembership, openPeerAuth } from './peerAuth'
 import {
@@ -137,6 +142,9 @@ describe('trust boundaries', () => {
         alreadyMember: false,
       }).ok,
     ).toBe(false)
+    expect(keyPackageAwaitingAuth('TransportConnected', false)).toBe(true)
+    expect(keyPackageAwaitingAuth('TransportConnected', true)).toBe(true)
+    expect(keyPackageAwaitingAuth('IdentityBound', true)).toBe(false)
     noteMembership(host)
     expect(controlPermitted('mls', host.phase)).toBe(true)
     const queued = enqueueKeyPackage(

@@ -24,6 +24,11 @@ tasks:
       - pnpm install
       - pnpm install:electron
     silent: true
+  install:electron:
+    desc: Installs all dependencies
+    cmds:
+      - pnpm install:electron
+    silent: true
   generate-icons:
     desc: Generates application icons
     cmds:

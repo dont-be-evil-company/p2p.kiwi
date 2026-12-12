@@ -75,6 +75,7 @@ export class PeerLink {
   private makingOffer = false
   private ignoreOffer = false
   private suppressNegotiation = true
+  private negotiationPending = false
   private closed = false
   private displaySender: RTCRtpSender | null = null
   private cameraSender: RTCRtpSender | null = null
@@ -243,6 +244,12 @@ export class PeerLink {
   markEstablished(): void {
     this.established = true
     this.suppressNegotiation = false
+  }
+
+  /** Renegotiate if a track was added before the remote peer id was known. */
+  flushNegotiation(): void {
+    if (!this.negotiationPending) return
+    void this.onNegotiationNeeded()
   }
 
   sendControl(msg: ControlMessage): boolean {
@@ -731,22 +738,27 @@ export class PeerLink {
     identity: MediaStreamIdentity,
   ): Promise<void> {
     if (this.requireMediaE2ee && !this.mediaE2ee) {
-      receiver.track?.stop()
-      console.warn('media e2ee required; dropping receiver until transform is attached')
+      this.holdPlaintextTrack(receiver.track)
+      console.warn('media e2ee required; holding receiver until transform is attached')
       return
     }
     if (!this.mediaE2ee) return
     try {
       await this.mediaE2ee.attachReceiver(receiver, identity)
+      this.releaseHeldTrack(receiver.track)
     } catch (error) {
-      if (this.requireMediaE2ee) receiver.track?.stop()
+      if (this.requireMediaE2ee) this.holdPlaintextTrack(receiver.track)
       console.warn('media e2ee attach receiver failed', error)
     }
   }
 
   private async onNegotiationNeeded(): Promise<void> {
-    if (this.suppressNegotiation || this.closed) return
-    if (!this.remotePeerId) return
+    if (this.closed || this.suppressNegotiation) return
+    if (!this.remotePeerId) {
+      this.negotiationPending = true
+      return
+    }
+    this.negotiationPending = false
     try {
       this.makingOffer = true
       await this.pc.setLocalDescription()

@@ -144,6 +144,8 @@ import {
   admitKeyPackage,
   dropLinkPackages,
   enqueueKeyPackage,
+  HANDSHAKE_QUEUE_CAP,
+  keyPackageAwaitingAuth,
   packagesForLink,
   type PendingKeyPackage,
 } from './mlsAdmission'
@@ -270,6 +272,10 @@ export class Room {
   private deviceKeys = new Map<string, Uint8Array>()
   private seenFingerprints = new Map<string, string>()
   private pendingKeyPackages: PendingKeyPackage[] = []
+  private earlyKeyPackages = new Map<
+    string,
+    Array<{ from: string; bytes: Uint8Array; fingerprint?: string }>
+  >()
   private roomGeneration = 0
   private authorizedRemovals = new Set<string>()
   private rosterRolesAccepted = false
@@ -2409,6 +2415,7 @@ export class Room {
       void this.revokeRemoteControl(bound.peerId, 'disconnect')
     }
     this.rekeyLink(link, bound.peerId)
+    link.flushNegotiation()
     const profile = this.helloProfiles.get(link.pendingId)
     if (profile) {
       this.upsertPeer({
@@ -2425,6 +2432,7 @@ export class Room {
     this.sendCameraStateTo(link)
     this.refreshVerification()
     await this.activateMediaE2ee()
+    await this.flushEarlyKeyPackages(link)
     await this.flushPendingKeyPackages(link)
   }
 
@@ -2432,6 +2440,7 @@ export class Room {
     const auth = this.auths.get(link.pendingId)
     if (auth) closeAuth(auth)
     this.pendingKeyPackages = dropLinkPackages(this.pendingKeyPackages, link.pendingId)
+    this.earlyKeyPackages.delete(link.pendingId)
     this.queuedHelloAuth.delete(link.pendingId)
     this.closing.add(link.pendingId)
     if (link.remotePeerId) this.closing.add(link.remotePeerId)
@@ -2442,6 +2451,26 @@ export class Room {
     if (!this.isLive) this.setConnectionState('failed')
   }
 
+  private holdEarlyKeyPackage(
+    linkId: string,
+    item: { from: string; bytes: Uint8Array; fingerprint?: string },
+  ): void {
+    const current = this.earlyKeyPackages.get(linkId) ?? []
+    const rest = current.filter((held) => held.from !== item.from)
+    this.earlyKeyPackages.set(linkId, [...rest, item].slice(-HANDSHAKE_QUEUE_CAP))
+  }
+
+  private async flushEarlyKeyPackages(link: PeerLink): Promise<void> {
+    const held = this.earlyKeyPackages.get(link.pendingId)
+    if (!held?.length) return
+    this.earlyKeyPackages.delete(link.pendingId)
+    const auth = this.auths.get(link.pendingId)
+    if (!auth) return
+    for (const item of held) {
+      await this.queueKeyPackage(link, auth, item.from, item.bytes, item.fingerprint)
+    }
+  }
+
   private async queueKeyPackage(
     link: PeerLink,
     auth: PeerAuth,
@@ -2450,7 +2479,11 @@ export class Room {
     fingerprint?: string,
   ): Promise<void> {
     const keyPackage = this.crypto?.decodeKeyPackage(bytes)
-    if (!keyPackage || !auth.remoteDeviceKey) return
+    if (!keyPackage) return
+    if (keyPackageAwaitingAuth(auth.phase, Boolean(auth.remoteDeviceKey))) {
+      this.holdEarlyKeyPackage(link.pendingId, { from, bytes, fingerprint })
+      return
+    }
     const digest = await digestBytes(bytes)
     const decision = admitKeyPackage({
       phase: auth.phase,
@@ -3227,6 +3260,7 @@ export class Room {
     this.helloProfiles.delete(link.pendingId)
     this.queuedHelloAuth.delete(link.pendingId)
     this.pendingKeyPackages = dropLinkPackages(this.pendingKeyPackages, link.pendingId)
+    this.earlyKeyPackages.delete(link.pendingId)
     if (peerId) {
       this.removePeerById(peerId)
       window.KiwiApi.removeRemoteCursor?.(peerId)
@@ -4102,6 +4136,7 @@ export class Room {
     this.bonjourLocalSdpSent.clear()
     this.seenFingerprints.clear()
     this.pendingKeyPackages = []
+    this.earlyKeyPackages.clear()
     this.pendingE2ee.clear()
     this.pendingOutbound = []
     this.addingMembers.clear()

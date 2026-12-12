@@ -26,6 +26,19 @@ export type AdmissionInput = {
   alreadyMember: boolean
 }
 
+/** A key package that arrives before hello binding has to wait; dropping it leaves chat and media stuck. */
+export const keyPackageAwaitingAuth = (
+  phase: LinkAuthPhase,
+  hasBoundDeviceKey: boolean,
+): boolean => {
+  if (!hasBoundDeviceKey) return true
+  return (
+    phase !== 'IdentityBound' &&
+    phase !== 'MlsMembershipVerified' &&
+    phase !== 'ApplicationAuthorized'
+  )
+}
+
 export const admitKeyPackage = (
   input: AdmissionInput,
 ): { ok: true } | { ok: false; reason: string } => {
