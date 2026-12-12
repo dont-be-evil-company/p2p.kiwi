@@ -11,7 +11,7 @@
 			value: 'linux'
 		},
 		{
-			name: 'Arch Linux (AUR)',
+			name: 'Arch Linux',
 			value: 'aur'
 		},
 		{
@@ -145,6 +145,13 @@
 						>
 					</li>
 				</ul>
+				<div role="alert" class="alert alert-info mt-5">
+					<span class="fa-solid fa-circle-info mr-2"></span>
+					<span
+						>The AppImage updates itself. The .deb, Flatpak, and snap packages do not; install a newer
+						release, or let that package's store update it.</span
+					>
+				</div>
 			</div>
 			<div class={installSystem === 'macos' ? '' : 'hidden'}>
 				<p class="mb-5">MacOS:</p>
@@ -217,63 +224,36 @@
 			</div>
 			<div class={installSystem === 'aur' ? '' : 'hidden'}>
 				<p class="mb-5">
-					Via AUR, using an AUR helper like <a
-						href="https://github.com/Jguer/yay"
-						class="text-secondary">yay</a
+					Install the Arch package. It keeps itself up to date, and a newer package still replaces an
+					older copy.
+				</p>
+				<div class="mb-5 text-left">
+					<CodeBlock
+						lang="sh"
+						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi-bin_x86_64.pkg.tar.zst`}
+					/>
+				</div>
+				<p class="mb-5">aarch64:</p>
+				<div class="mb-5 text-left">
+					<CodeBlock
+						lang="sh"
+						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi-bin_aarch64.pkg.tar.zst`}
+					/>
+				</div>
+				<div role="alert" class="alert alert-info mb-5">
+					<span class="fa-solid fa-circle-info mr-2"></span>
+					<span>This package installs the udev rules remote control needs and updates itself.</span>
+				</div>
+				<p class="mb-5">
+					The separate <a
+						class="link link-info link-external"
+						href="https://aur.archlinux.org/packages/p2p-kiwi-bin">AUR package</a
 					>
+					is not published by us. Installing that one does not use this updater.
 				</p>
 				<div class="text-left">
 					<CodeBlock lang="sh" code={`yay -S p2p-kiwi-bin`} />
 				</div>
-				<p class="mt-5 mb-5">
-					.. or via <a href="https://github.com/morganamilo/paru" class="text-secondary">paru</a>
-				</p>
-				<div class="mb-5 text-left">
-					<CodeBlock lang="sh" code={`paru -S p2p-kiwi-bin`} />
-				</div>
-
-				<div role="alert" class="alert alert-warning mb-5">
-					<span class="fa fa-exclamation-triangle mr-2"></span>
-					<span
-						>The AUR package is not maintained by <a
-							class="link text-warning-content link-external"
-							href="https://the-dont-be-evil-company.com">us</a
-						>; so
-						<a
-							class="link text-warning-content link-external"
-							href="https://aur.archlinux.org/packages/p2p-kiwi-bin">inspect carefully</a
-						>, before installing.</span
-					>
-				</div>
-				<div role="alert" class="alert alert-info">
-					<span class="fa-solid fa-circle-info mr-2"></span>
-					<span
-						>As of now (2026-09-23) the AUR package doesn't install the necessary
-						<a
-							class="link text-info-content link-external"
-							href="https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/refs/heads/main/build/udev/70-p2p-kiwi-input.rules"
-							>udev rules</a
-						>
-						for reading keyboard input events, so remote control won't work out of the box.
-					</span>
-				</div>
-				<details class="mt-5 mb-5">
-					<summary class="cursor-pointer">Show instructions for installing udev rules</summary>
-					<p class="mt-5 mb-5 text-sm">
-						If you want to use remote control, please install the
-						<a
-							class="link text-info link-external"
-							href="https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/refs/heads/main/build/udev/70-p2p-kiwi-input.rules"
-							>udev rules</a
-						>
-						manually by copying the rules file to <code>/etc/udev/rules.d/</code>
-						and then
-					</p>
-					<CodeBlock
-						lang="sh"
-						code={`sudo chmod 644 /etc/udev/rules.d/70-p2p-kiwi-input.rules && sudo udevadm control --reload-rules || true && sudo udevadm trigger --subsystem-match=input --subsystem-match=misc || true`}
-					/>
-				</details>
 			</div>
 			<p>
 				<a href="/"><button class="btn btn-primary mt-8">Back home</button></a>

@@ -1,6 +1,7 @@
 /// <reference types="svelte" />
 /// <reference types="vite/client" />
 import type { ElectronAPI } from '@electron-toolkit/preload'
+import type { UpdateState } from '../../shared/updates'
 
 type IceServer = {
   urls: string
@@ -175,6 +176,10 @@ type KiwiApi = {
     emergencyHotkey?: EmergencyHotkey
   }>
   getAppVersion: () => Promise<string>
+  getUpdateState: () => Promise<UpdateState>
+  checkForUpdates: () => Promise<UpdateState>
+  quitAndInstall: () => Promise<void>
+  onUpdateState: (callback: (state: UpdateState) => void) => () => void
   hasRoutableIpv6: () => Promise<boolean>
   getDeviceIdentity: () => Promise<{ publicKey: string; fingerprint: string; privateKey: string }>
   onSelectScreenShareSource: (

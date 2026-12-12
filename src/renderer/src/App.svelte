@@ -10,6 +10,7 @@
   import Toast from './Toast.svelte'
   import SessionStage from './SessionStage.svelte'
   import IncomingCallNotice from './IncomingCallNotice.svelte'
+  import UpdateBanner from './UpdateBanner.svelte'
   import { appState } from './appState.svelte'
   import { debugLog } from './debugLog.svelte'
   import { getDataFromKiwiUrl } from './Utils'
@@ -66,6 +67,7 @@
     appState.bonjourVisible = (evt.target as HTMLInputElement).checked
     }} class="drawer-toggle" checked={appState.bonjourVisible ? true : false} />
   <div class="drawer-content">
+    <UpdateBanner />
     <Navigation />
     <Toast />
     <div class={presenting ? 'hidden' : ''}>

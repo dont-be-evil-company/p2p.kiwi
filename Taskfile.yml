@@ -57,6 +57,16 @@ tasks:
     cmds:
       - pnpm run build
     silent: true
+  build:linux:deb:
+    desc: Builds the app for Linux as a .deb package
+    cmds:
+      - electron-builder --linux deb {{.CLI_ARGS}}
+    silent: true
+  build:linux:appimage:
+    desc: Builds the app for Linux as a .AppImage package
+    cmds:
+      - electron-builder --linux appimage {{.CLI_ARGS}}
+    silent: true
   build-arch:
     desc: Builds an Arch Linux package (.pkg.tar.zst) from sources or a .deb
     cmds:

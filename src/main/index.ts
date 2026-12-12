@@ -11,6 +11,7 @@ import { isInProductionMode } from './utils'
 import { bonjourClient } from './bonjour/client'
 import { isBonjourAuthUrl } from './bonjour/urls'
 import { kiwiUrlFromArgv } from './kiwiUrl'
+import { initUpdater } from './updater'
 
 applyChromiumFlags()
 
@@ -154,6 +155,7 @@ if (!hasSingleInstanceLock) {
     if (coldStartUrl) pendingKiwiUrl = coldStartUrl
 
     await createWindow()
+    initUpdater(() => (MAIN_WINDOW && !MAIN_WINDOW.isDestroyed() ? MAIN_WINDOW : null))
     if (MAIN_WINDOW) bonjourClient.attachWindow(MAIN_WINDOW)
     if (prefs.bonjourEnabled) await bonjourClient.configured(prefs.bonjourServerUrl)
 

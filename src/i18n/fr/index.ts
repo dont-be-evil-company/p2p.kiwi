@@ -222,6 +222,15 @@ const fr = {
   remote_control_open_input_monitoring: 'Ouvrir Surveillance de l’entrée',
   remote_control_recheck: 'Revérifier les autorisations',
   remote_control_request_button: 'Demander le contrôle',
+  update_ready: 'La version {version} est prête.',
+  update_restart: 'Redémarrer et installer',
+  update_check: 'Rechercher des mises à jour',
+  update_checking: 'Recherche de mises à jour',
+  update_downloading: 'Téléchargement de la mise à jour ({percent}%)',
+  update_not_available: 'Vous êtes à jour',
+  update_unsupported: 'Les mises à jour automatiques ne sont pas disponibles pour cette installation.',
+  update_unpackaged: 'Les mises à jour ne sont disponibles que dans l’application installée.',
+  update_failed: 'Échec de la mise à jour',
 } satisfies BaseTranslation
 
 export default fr

@@ -1,0 +1,10 @@
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = p2p-kiwi-bin
+
+[Action]
+When = PostTransaction
+Exec = /usr/bin/sh /usr/share/libalpm/scripts/p2p-kiwi-udev

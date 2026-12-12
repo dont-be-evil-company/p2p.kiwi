@@ -1,6 +1,7 @@
 import { ipcRenderer } from 'electron'
 import { contextBridge } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import type { UpdateState } from '../shared/updates'
 
 let HANDLE_URL_CLICKS = true
 
@@ -89,6 +90,24 @@ ipcRenderer.on(
 const KiwiApi = {
   getAppVersion: async (): Promise<string> => {
     return await ipcRenderer.invoke('getAppVersion')
+  },
+  getUpdateState: async (): Promise<UpdateState> => {
+    return await ipcRenderer.invoke('getUpdateState')
+  },
+  checkForUpdates: async (): Promise<UpdateState> => {
+    return await ipcRenderer.invoke('checkForUpdates')
+  },
+  quitAndInstall: async (): Promise<void> => {
+    await ipcRenderer.invoke('quitAndInstall')
+  },
+  onUpdateState: (callback: (state: UpdateState) => void): (() => void) => {
+    const listener = (_event: unknown, next: UpdateState): void => {
+      callback(next)
+    }
+    ipcRenderer.on('update-state', listener)
+    return () => {
+      ipcRenderer.removeListener('update-state', listener)
+    }
   },
   hasRoutableIpv6: async (): Promise<boolean> => {
     return await ipcRenderer.invoke('hasRoutableIpv6')

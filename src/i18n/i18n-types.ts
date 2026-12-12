@@ -825,6 +825,44 @@ type RootTranslation = {
 	 * R​e​q​u​e​s​t​ ​c​o​n​t​r​o​l
 	 */
 	remote_control_request_button: string
+	/**
+	 * V​e​r​s​i​o​n​ ​{​v​e​r​s​i​o​n​}​ ​i​s​ ​r​e​a​d​y​.
+	 * @param {unknown} version
+	 */
+	update_ready: RequiredParams<'version'>
+	/**
+	 * R​e​s​t​a​r​t​ ​a​n​d​ ​i​n​s​t​a​l​l
+	 */
+	update_restart: string
+	/**
+	 * C​h​e​c​k​ ​f​o​r​ ​u​p​d​a​t​e​s
+	 */
+	update_check: string
+	/**
+	 * C​h​e​c​k​i​n​g​ ​f​o​r​ ​u​p​d​a​t​e​s
+	 */
+	update_checking: string
+	/**
+	 * D​o​w​n​l​o​a​d​i​n​g​ ​u​p​d​a​t​e​ ​(​{​p​e​r​c​e​n​t​}​%​)
+	 * @param {unknown} percent
+	 */
+	update_downloading: RequiredParams<'percent'>
+	/**
+	 * Y​o​u​ ​a​r​e​ ​u​p​ ​t​o​ ​d​a​t​e
+	 */
+	update_not_available: string
+	/**
+	 * A​u​t​o​m​a​t​i​c​ ​u​p​d​a​t​e​s​ ​a​r​e​ ​n​o​t​ ​a​v​a​i​l​a​b​l​e​ ​f​o​r​ ​t​h​i​s​ ​i​n​s​t​a​l​l​a​t​i​o​n​.
+	 */
+	update_unsupported: string
+	/**
+	 * U​p​d​a​t​e​s​ ​a​r​e​ ​o​n​l​y​ ​a​v​a​i​l​a​b​l​e​ ​i​n​ ​t​h​e​ ​i​n​s​t​a​l​l​e​d​ ​a​p​p​.
+	 */
+	update_unpackaged: string
+	/**
+	 * U​p​d​a​t​e​ ​f​a​i​l​e​d
+	 */
+	update_failed: string
 }
 
 export type TranslationFunctions = {
@@ -1624,6 +1662,42 @@ export type TranslationFunctions = {
 	 * Request control
 	 */
 	remote_control_request_button: () => LocalizedString
+	/**
+	 * Version {version} is ready.
+	 */
+	update_ready: (arg: { version: unknown }) => LocalizedString
+	/**
+	 * Restart and install
+	 */
+	update_restart: () => LocalizedString
+	/**
+	 * Check for updates
+	 */
+	update_check: () => LocalizedString
+	/**
+	 * Checking for updates
+	 */
+	update_checking: () => LocalizedString
+	/**
+	 * Downloading update ({percent}%)
+	 */
+	update_downloading: (arg: { percent: unknown }) => LocalizedString
+	/**
+	 * You are up to date
+	 */
+	update_not_available: () => LocalizedString
+	/**
+	 * Automatic updates are not available for this installation.
+	 */
+	update_unsupported: () => LocalizedString
+	/**
+	 * Updates are only available in the installed app.
+	 */
+	update_unpackaged: () => LocalizedString
+	/**
+	 * Update failed
+	 */
+	update_failed: () => LocalizedString
 }
 
 export type Formatters = {}

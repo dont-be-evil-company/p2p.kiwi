@@ -212,6 +212,15 @@ const zh = {
   remote_control_recheck: '重新检查权限',
   remote_control_request_button: '请求控制',
   search: '搜索',
+  update_ready: '版本 {version} 已准备好。',
+  update_restart: '重启并安装',
+  update_check: '检查更新',
+  update_checking: '正在检查更新',
+  update_downloading: '正在下载更新（{percent}%）',
+  update_not_available: '已是最新版本',
+  update_unsupported: '此安装方式不支持自动更新。',
+  update_unpackaged: '只有已安装的应用可以更新。',
+  update_failed: '更新失败',
 } satisfies Translation
 
 export default zh

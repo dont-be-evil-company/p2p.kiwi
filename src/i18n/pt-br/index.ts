@@ -223,6 +223,15 @@ const pt_br = {
   remote_control_open_input_monitoring: 'Abrir Monitoramento de Entrada',
   remote_control_recheck: 'Verificar permissões de novo',
   remote_control_request_button: 'Pedir controle',
+  update_ready: 'A versão {version} está pronta.',
+  update_restart: 'Reiniciar e instalar',
+  update_check: 'Procurar atualizações',
+  update_checking: 'Procurando atualizações',
+  update_downloading: 'Baixando atualização ({percent}%)',
+  update_not_available: 'Você está atualizado',
+  update_unsupported: 'Atualizações automáticas não estão disponíveis para esta instalação.',
+  update_unpackaged: 'Atualizações só estão disponíveis no aplicativo instalado.',
+  update_failed: 'Falha na atualização',
 } satisfies BaseTranslation
 
 export default pt_br

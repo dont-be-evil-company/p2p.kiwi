@@ -1,14 +1,28 @@
 <script lang="ts">
+  import { onMount } from 'svelte'
+  import type { UpdateState } from '../../shared/updates'
   import { L } from './translations'
   import { externalLinkClickHandler } from './Utils'
+  import { updateStatusText } from './updateText'
   import shoulders from './About.shoulders-of-giants.json'
 
   const randomizedShoulders = shoulders.sort(() => Math.random() - 0.5)
 
   let version = $state('')
+  let updateState = $state<UpdateState | null>(null)
   void (async (): Promise<void> => {
     version = await window.KiwiApi.getAppVersion()
   })()
+
+  onMount(() => {
+    void window.KiwiApi.getUpdateState().then((next) => (updateState = next))
+    return window.KiwiApi.onUpdateState((next) => (updateState = next))
+  })
+
+  const statusText = $derived(updateStatusText(updateState))
+  const updateBusy = $derived(
+    updateState?.status === 'checking' || updateState?.status === 'downloading',
+  )
 
   const GITHUB_REPO_URL = 'https://github.com/dont-be-evil-company/p2p.kiwi'
 
@@ -23,6 +37,24 @@
 <div class="container mx-auto p-5">
   <h1 class="text-3xl font-bold mb-4">{L.about()}</h1>
   <p>You are using <code class="bg-base-200 px-1 rounded">{version}</code> of p2p.kiwi Screen Sharing</p>
+  <div class="mt-4 flex flex-wrap items-center gap-3">
+    <button
+      type="button"
+      class="btn btn-primary"
+      disabled={updateBusy}
+      onclick={() => void window.KiwiApi.checkForUpdates()}
+    >
+      {L.update_check()}
+    </button>
+    {#if updateState?.status === 'downloaded'}
+      <button type="button" class="btn" onclick={() => void window.KiwiApi.quitAndInstall()}>
+        {L.update_restart()}
+      </button>
+    {/if}
+    {#if statusText}
+      <span role="status">{statusText}</span>
+    {/if}
+  </div>
   <div class="divider"></div>
 
   <div class="flex flex-wrap gap-2">

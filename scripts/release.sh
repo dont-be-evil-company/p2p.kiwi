@@ -14,20 +14,29 @@ LINUX_FILES=(
   "dist/${BIN_NAME}_amd64.snap"
   "dist/${BIN_NAME}_x86_64.AppImage"
   "dist/${BIN_NAME}_x86_64.flatpak"
+  "dist/latest-linux.yml"
+  "dist/${BIN_NAME}-bin_x86_64.pkg.tar.zst"
 )
 
 LINUX_ARM64_FILES=(
   "dist/${BIN_NAME}_arm64.deb"
   "dist/${BIN_NAME}_arm64.AppImage"
   "dist/${BIN_NAME}_aarch64.flatpak"
+  "dist/latest-linux-arm64.yml"
+  "dist/${BIN_NAME}-bin_aarch64.pkg.tar.zst"
 )
 
 WINDOWS_FILES=(
   "dist/${BIN_NAME}-setup_x64.exe"
+  "dist/${BIN_NAME}-setup_x64.exe.blockmap"
+  "dist/latest.yml"
 )
 
 MACOS_FILES=(
   "dist/${BIN_NAME}_universal.dmg"
+  "dist/${BIN_NAME}_universal.zip"
+  "dist/${BIN_NAME}_universal.zip.blockmap"
+  "dist/latest-mac.yml"
 )
 
 ALL_FILES=(

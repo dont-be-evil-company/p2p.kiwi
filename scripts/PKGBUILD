@@ -1,40 +1,86 @@
 # Maintainer: Marco Kellershoff <marco@kellershoff.net>
+# AUR package. CI updates pkgver and checksums. The package installs the
+# release AppImage behind a user-writable launcher so the app can update itself.
 
 pkgname=p2p-kiwi-bin
 _pkgname=p2p-kiwi
 pkgver=0.0.0 # CI will take care
 pkgrel=1
-pkgdesc="P2P screen sharing for Mac, Windows, and Linux."
-arch=('x86_64')
-url="https://github.com/dont-be-evil-company/p2p.kiwi"
+pkgdesc='P2P screen sharing for Mac, Windows, and Linux.'
+arch=('x86_64' 'aarch64')
+url='https://p2p.kiwi'
 license=('MIT')
-depends=('nss' 'at-spi2-core' 'libxss' 'gtk3' 'alsa-lib' 'libxtst')
-install=p2p-kiwi.install
+depends=(
+  'alsa-lib'
+  'at-spi2-core'
+  'fuse2'
+  'gtk3'
+  'libnotify'
+  'libsecret'
+  'libxss'
+  'libxtst'
+  'nss'
+  'xdg-utils'
+)
 provides=("$_pkgname")
 conflicts=("$_pkgname")
-source=("https://github.com/dont-be-evil-company/p2p.kiwi/releases/download/v${pkgver}/p2p-kiwi_amd64.deb")
-sha256sums=('PASTE_LATEST_DEB_HASH_HERE')
+options=('!strip' '!debug')
+source=(
+  "arch-launcher.sh::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/linux/arch-launcher.sh"
+  "p2p-kiwi.desktop::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/linux/p2p-kiwi.desktop"
+  "p2p-kiwi-udev.hook::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/linux/p2p-kiwi-udev.hook"
+  "p2p-kiwi-udev::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/linux/p2p-kiwi-udev"
+  "70-p2p-kiwi-input.rules::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/udev/70-p2p-kiwi-input.rules"
+  "LICENSE::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/LICENSE"
+  "icon.svg::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icon.svg"
+  "icon-16.png::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icons/16x16.png"
+  "icon-32.png::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icons/32x32.png"
+  "icon-48.png::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icons/48x48.png"
+  "icon-64.png::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icons/64x64.png"
+  "icon-128.png::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icons/128x128.png"
+  "icon-256.png::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icons/256x256.png"
+  "icon-512.png::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icons/512x512.png"
+  "icon-1024.png::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/icons/1024x1024.png"
+)
+source_x86_64=("p2p-kiwi.AppImage::https://github.com/dont-be-evil-company/p2p.kiwi/releases/download/v${pkgver}/p2p-kiwi_x86_64.AppImage")
+source_aarch64=("p2p-kiwi.AppImage::https://github.com/dont-be-evil-company/p2p.kiwi/releases/download/v${pkgver}/p2p-kiwi_arm64.AppImage")
+noextract=('p2p-kiwi.AppImage')
+sha256sums=(
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+  'SKIP'
+)
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
 
 package() {
-  if [ -f "data.tar.xz" ]; then
-    bsdtar -xf "data.tar.xz" -C "${pkgdir}"
-  else
-    bsdtar -xf "data.tar.gz" -C "${pkgdir}"
-  fi
-  mkdir -p "${pkgdir}/usr/bin"
-  local exec_path
-  exec_path="$(find "${pkgdir}/opt" -maxdepth 2 -type f \( -name "${_pkgname}" -o -name 'p2p.kiwi' \) | head -n 1 || true)"
-  if [[ -n "$exec_path" ]]; then
-    ln -sf "${exec_path#"$pkgdir"}" "${pkgdir}/usr/bin/${_pkgname}"
-  fi
-  local sandbox
-  sandbox="$(find "${pkgdir}" -name chrome-sandbox -type f | head -n 1 || true)"
-  if [[ -n "$sandbox" ]]; then
-    chmod 4755 "$sandbox"
-  fi
-  local rules
-  rules="$(find "${pkgdir}" -path '*/udev/70-p2p-kiwi-input.rules' -type f | head -n 1 || true)"
-  if [[ -n "$rules" ]]; then
-    install -Dm644 "$rules" "${pkgdir}/usr/lib/udev/rules.d/70-p2p-kiwi-input.rules"
-  fi
+  install -Dm755 "$srcdir/p2p-kiwi.AppImage" "$pkgdir/usr/lib/p2p-kiwi/p2p-kiwi.AppImage"
+  printf '%s\n' "$pkgver" > "$pkgdir/usr/lib/p2p-kiwi/VERSION"
+  install -Dm755 "$srcdir/arch-launcher.sh" "$pkgdir/usr/bin/${_pkgname}"
+  install -Dm644 "$srcdir/p2p-kiwi.desktop" "$pkgdir/usr/share/applications/${_pkgname}.desktop"
+  install -Dm644 "$srcdir/p2p-kiwi-udev.hook" "$pkgdir/usr/share/libalpm/hooks/p2p-kiwi-udev.hook"
+  install -Dm755 "$srcdir/p2p-kiwi-udev" "$pkgdir/usr/share/libalpm/scripts/p2p-kiwi-udev"
+  install -Dm644 "$srcdir/70-p2p-kiwi-input.rules" "$pkgdir/usr/lib/udev/rules.d/70-p2p-kiwi-input.rules"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "$srcdir/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/${_pkgname}.svg"
+  install -Dm644 "$srcdir/icon-16.png" "$pkgdir/usr/share/icons/hicolor/16x16/apps/${_pkgname}.png"
+  install -Dm644 "$srcdir/icon-32.png" "$pkgdir/usr/share/icons/hicolor/32x32/apps/${_pkgname}.png"
+  install -Dm644 "$srcdir/icon-48.png" "$pkgdir/usr/share/icons/hicolor/48x48/apps/${_pkgname}.png"
+  install -Dm644 "$srcdir/icon-64.png" "$pkgdir/usr/share/icons/hicolor/64x64/apps/${_pkgname}.png"
+  install -Dm644 "$srcdir/icon-128.png" "$pkgdir/usr/share/icons/hicolor/128x128/apps/${_pkgname}.png"
+  install -Dm644 "$srcdir/icon-256.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/${_pkgname}.png"
+  install -Dm644 "$srcdir/icon-512.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/${_pkgname}.png"
+  install -Dm644 "$srcdir/icon-1024.png" "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/${_pkgname}.png"
 }
