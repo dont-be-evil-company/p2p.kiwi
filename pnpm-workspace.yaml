@@ -5,3 +5,5 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - daisyui@5.8.0
   - electron@45.3.1
+  - '@sveltejs/load-config@0.2.4'
+  - svelte-check@4.8.0

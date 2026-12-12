@@ -1,3 +1,4 @@
+import { wireformats, type WireformatValue } from 'ts-mls'
 import { fromBase64Url, toBase64Url } from './constants'
 
 export type MlsFrameKind = 'key-package' | 'welcome' | 'commit'
@@ -44,10 +45,10 @@ export const MLS_ASSEMBLER_MAX_CHUNKS = 64
 export const MLS_ASSEMBLER_MAX_BYTES = 256_000
 export const MLS_ASSEMBLER_TTL_MS = 30_000
 
-export const mlsKindMatchesWire = (kind: MlsFrameKind, wireformat: string): boolean => {
-  if (kind === 'key-package') return wireformat === 'mls_key_package'
-  if (kind === 'welcome') return wireformat === 'mls_welcome'
-  return wireformat === 'mls_public_message'
+export const mlsKindMatchesWire = (kind: MlsFrameKind, wireformat: WireformatValue): boolean => {
+  if (kind === 'key-package') return wireformat === wireformats.mls_key_package
+  if (kind === 'welcome') return wireformat === wireformats.mls_welcome
+  return wireformat === wireformats.mls_public_message
 }
 
 export type MlsChunk = {

@@ -225,6 +225,15 @@ const en = {
   remote_control_open_input_monitoring: 'Eingabeüberwachung öffnen',
   remote_control_recheck: 'Berechtigungen erneut prüfen',
   remote_control_request_button: 'Steuerung anfragen',
+  update_ready: 'Version {version} ist bereit.',
+  update_restart: 'Neu starten und installieren',
+  update_check: 'Nach Updates suchen',
+  update_checking: 'Suche nach Updates',
+  update_downloading: 'Update wird heruntergeladen ({percent}%)',
+  update_not_available: 'Du bist auf dem neuesten Stand',
+  update_unsupported: 'Automatische Updates sind für diese Installation nicht verfügbar.',
+  update_unpackaged: 'Updates sind nur in der installierten App verfügbar.',
+  update_failed: 'Update fehlgeschlagen',
 } satisfies BaseTranslation
 
 export default en

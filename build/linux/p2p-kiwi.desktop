@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=p2p.kiwi
+Comment=P2P screen sharing for Mac, Windows, and Linux.
+Exec=/usr/bin/p2p-kiwi %U
+Icon=p2p-kiwi
+Terminal=false
+Type=Application
+Categories=Utility;Network;
+StartupWMClass=p2p.kiwi
+MimeType=x-scheme-handler/kiwi;x-scheme-handler/bananas;

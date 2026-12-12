@@ -3,6 +3,9 @@ name: Deploy Website
 
 on:
   workflow_dispatch:
+  release:
+    types:
+      - published
 
 concurrency:
   group: deploy
@@ -35,6 +38,11 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
+
+      - name: Generate update manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ./scripts/sync-update-manifests.mjs
 
       - name: Build website
         working-directory: web

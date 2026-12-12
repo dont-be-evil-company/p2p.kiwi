@@ -45,8 +45,12 @@ mac:
   hardenedRuntime: true
   notarize: false
   icon: build/icon.icns
+  artifactName: p2p-kiwi_${arch}.${ext}
   target:
     - target: dmg
+      arch:
+        - universal
+    - target: zip
       arch:
         - universal
 dmg:

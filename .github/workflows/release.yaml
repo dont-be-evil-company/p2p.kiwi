@@ -54,6 +54,7 @@ jobs:
             dist/p2p-kiwi_amd64.snap
             dist/p2p-kiwi_x86_64.AppImage
             dist/p2p-kiwi_x86_64.flatpak
+            dist/latest-linux.yml
           if-no-files-found: error
   build-linux-arm64:
     name: Build Linux ARM64
@@ -95,9 +96,12 @@ jobs:
             dist/p2p-kiwi_arm64.deb
             dist/p2p-kiwi_arm64.AppImage
             dist/p2p-kiwi_aarch64.flatpak
+            dist/latest-linux-arm64.yml
           if-no-files-found: error
   # deploy-aur:
   #   name: Deploy to AUR
+  #   # Publishes scripts/PKGBUILD, which installs the release AppImage behind
+  #   # the user-writable launcher. updpkgsums replaces the SKIP checksums.
   #   needs: publish-release
   #   runs-on: ubuntu-latest
   #   container:
@@ -163,7 +167,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows
-          path: dist/p2p-kiwi-setup_x64.exe
+          path: |
+            dist/p2p-kiwi-setup_x64.exe
+            dist/p2p-kiwi-setup_x64.exe.blockmap
+            dist/latest.yml
           if-no-files-found: error
   build-macos:
     name: Build MacOS
@@ -212,13 +219,68 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
-          path: dist/p2p-kiwi_universal.dmg
+          path: |
+            dist/p2p-kiwi_universal.dmg
+            dist/p2p-kiwi_universal.zip
+            dist/p2p-kiwi_universal.zip.blockmap
+            dist/latest-mac.yml
+          if-no-files-found: error
+  build-arch:
+    name: Build Arch packages
+    needs:
+      - build-linux
+      - build-linux-arm64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download Linux AppImages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux*
+          path: dist
+          merge-multiple: true
+      - name: Build Arch packages
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          export VERSION="${VERSION#v}"
+          docker run --rm \
+            -e VERSION \
+            -v "$PWD":/src \
+            -w /src \
+            archlinux:latest \
+            bash -lc 'set -euo pipefail
+              pacman -Syu --noconfirm base-devel libarchive jq
+              host_uid="$(stat -c %u /src)"
+              host_gid="$(stat -c %g /src)"
+              if [[ "$host_uid" -eq 0 ]]; then
+                echo "Error: workspace is owned by root; makepkg cannot run as root" >&2
+                exit 1
+              fi
+              if ! getent group "$host_gid" >/dev/null; then
+                groupadd -o -g "$host_gid" builder
+              fi
+              group_name="$(getent group "$host_gid" | cut -d: -f1)"
+              if ! id builder >/dev/null 2>&1; then
+                useradd -o -u "$host_uid" -g "$group_name" -m builder
+              fi
+              su -p builder -c "./scripts/build-arch.sh --appimage dist/p2p-kiwi_x86_64.AppImage"
+              su -p builder -c "./scripts/build-arch.sh --appimage dist/p2p-kiwi_arm64.AppImage"'
+      - name: Upload Arch artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch
+          path: |
+            dist/p2p-kiwi-bin_x86_64.pkg.tar.zst
+            dist/p2p-kiwi-bin_aarch64.pkg.tar.zst
           if-no-files-found: error
   publish-release:
     name: Publish GitHub Release
     needs:
       - build-linux
       - build-linux-arm64
+      - build-arch
       - build-windows
       - build-macos
     runs-on: ubuntu-latest

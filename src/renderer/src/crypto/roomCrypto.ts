@@ -1,23 +1,36 @@
 import {
+  contentTypes,
   createCommit,
   createGroup,
-  decodeMlsMessage,
+  decode,
   defaultCapabilities,
+  defaultCredentialTypes,
   defaultLifetime,
-  emptyPskIndex,
-  encodeMlsMessage,
+  defaultProposalTypes,
+  encode,
   generateKeyPackageWithKey,
-  getCiphersuiteFromName,
   getCiphersuiteImpl,
+  isDefaultCredential,
+  isDefaultProposal,
   joinGroup,
   mlsExporter,
+  mlsMessageDecoder,
+  mlsMessageEncoder,
   nobleCryptoProvider,
+  nodeTypes,
   processPublicMessage,
+  proposalOrRefTypes,
+  protocolVersions,
+  senderTypes,
+  wireformats,
   zeroOutUint8Array,
+  type AuthenticationService,
   type ClientState,
   type CiphersuiteImpl,
   type FramedContent,
   type KeyPackage,
+  type MlsContext,
+  type MlsMessage,
   type PrivateKeyPackage,
   type Welcome,
 } from 'ts-mls'
@@ -102,7 +115,35 @@ const SENDER_TRANSCRIPT_PREFIX = 'p2p.kiwi/control-sender/v2'
 
 const toB64 = (bytes: Uint8Array): string => toBase64Url(bytes)
 
-const decodeWire = (bytes: Uint8Array) => decodeMlsMessage(bytes, 0)?.[0]
+const basicCredentialAuth: AuthenticationService = {
+  batchSize: 32,
+  async validateCredentialBatch(batches) {
+    for (const batch of batches) {
+      for (const item of batch) {
+        const credential = item.credential
+        if (
+          !isDefaultCredential(credential) ||
+          credential.credentialType !== defaultCredentialTypes.basic ||
+          credential.identity.length === 0
+        ) {
+          return { kind: 'error', error: 'unsupported credential' }
+        }
+      }
+    }
+    return { kind: 'ok' }
+  },
+}
+
+const mlsContext = (cipherSuite: CiphersuiteImpl): MlsContext => ({
+  cipherSuite,
+  authService: basicCredentialAuth,
+})
+
+const wipe = (keys: readonly Uint8Array[]): void => {
+  for (const key of keys) zeroOutUint8Array(key)
+}
+
+const decodeWire = (bytes: Uint8Array): MlsMessage | undefined => decode(mlsMessageDecoder, bytes)
 
 const ALLOWED: Record<RoomCryptoPhase, RoomCryptoPhase[]> = {
   Uninitialized: ['Creating', 'AwaitingWelcome', 'Closed'],
@@ -154,8 +195,7 @@ export class RoomCrypto {
 
   async initSuite(): Promise<CiphersuiteImpl> {
     if (this.cs) return this.cs
-    const suite = getCiphersuiteFromName(CIPHERSUITE)
-    this.cs = await getCiphersuiteImpl(suite, nobleCryptoProvider)
+    this.cs = await getCiphersuiteImpl(CIPHERSUITE, nobleCryptoProvider)
     return this.cs
   }
 
@@ -193,15 +233,18 @@ export class RoomCrypto {
     this.devicePublicKey = new Uint8Array(identity.publicKey)
     this.members.set(localPeerId, identity.fingerprint)
     this.pinnedKeys.set(localPeerId, identity.publicKey)
-    const credential = { credentialType: 'basic' as const, identity: te.encode(localPeerId) }
-    this.keyPackage = await generateKeyPackageWithKey(
+    const credential = {
+      credentialType: defaultCredentialTypes.basic,
+      identity: te.encode(localPeerId),
+    }
+    this.keyPackage = await generateKeyPackageWithKey({
       credential,
-      defaultCapabilities(),
-      defaultLifetime,
-      [],
-      { signKey: identity.privateKey, publicKey: identity.publicKey },
-      cs,
-    )
+      capabilities: defaultCapabilities(),
+      lifetime: defaultLifetime(),
+      extensions: [],
+      signatureKeyPair: { signKey: identity.privateKey, publicKey: identity.publicKey },
+      cipherSuite: cs,
+    })
     return cs
   }
 
@@ -231,13 +274,12 @@ export class RoomCrypto {
       try {
         const cs = await this.prepare(roomId, localPeerId, identity)
         if (!this.keyPackage) throw new Error('key package missing')
-        const created = await createGroup(
-          te.encode(roomId),
-          this.keyPackage.publicPackage,
-          this.keyPackage.privatePackage,
-          [],
-          cs,
-        )
+        const created = await createGroup({
+          context: mlsContext(cs),
+          groupId: te.encode(roomId),
+          keyPackage: this.keyPackage.publicPackage,
+          privateKeyPackage: this.keyPackage.privatePackage,
+        })
         this.adoptState(created)
         this.dropInitKey()
         this.transition('Established')
@@ -276,16 +318,16 @@ export class RoomCrypto {
   encodeKeyPackage(): Uint8Array | null {
     const keyPackage = this.localKeyPackage()
     if (!keyPackage) return null
-    return encodeMlsMessage({
-      version: 'mls10',
-      wireformat: 'mls_key_package',
+    return encode(mlsMessageEncoder, {
+      version: protocolVersions.mls10,
+      wireformat: wireformats.mls_key_package,
       keyPackage,
     })
   }
 
   decodeKeyPackage(bytes: Uint8Array): KeyPackage | null {
     const msg = decodeWire(bytes)
-    if (!msg || msg.wireformat !== 'mls_key_package') return null
+    if (!msg || msg.wireformat !== wireformats.mls_key_package) return null
     return msg.keyPackage
   }
 
@@ -302,22 +344,23 @@ export class RoomCrypto {
       if (!bytesEqual(keyPackage.leafNode.signaturePublicKey, devicePublicKey)) return null
       const pinned = this.pinnedKeys.get(peerId)
       if (pinned && !bytesEqual(pinned, devicePublicKey)) return null
-      const result = await createCommit(
-        { state: this.state, cipherSuite: this.cs, pskIndex: emptyPskIndex },
-        {
-          extraProposals: [{ proposalType: 'add', add: { keyPackage } }],
-          ratchetTreeExtension: true,
-          wireAsPublicMessage: true,
-        },
-      )
-      if (this.candidateRejection(result.newState, null)) return null
+      const result = await createCommit({
+        context: mlsContext(this.cs),
+        state: this.state,
+        extraProposals: [{ proposalType: defaultProposalTypes.add, add: { keyPackage } }],
+        ratchetTreeExtension: true,
+        wireAsPublicMessage: true,
+      })
+      if (this.candidateRejection(result.newState, null)) {
+        wipe(result.consumedOnReject)
+        return null
+      }
       this.pinnedKeys.set(peerId, devicePublicKey)
       this.members.set(peerId, fingerprint)
       this.adoptState(result.newState)
-      const commit = encodeMlsMessage(result.commit)
-      const welcome = result.welcome
-        ? encodeMlsMessage({ version: 'mls10', wireformat: 'mls_welcome', welcome: result.welcome })
-        : null
+      wipe(result.consumed)
+      const commit = encode(mlsMessageEncoder, result.commit)
+      const welcome = result.welcome ? encode(mlsMessageEncoder, result.welcome) : null
       return { welcome, commit }
     })
   }
@@ -335,18 +378,21 @@ export class RoomCrypto {
       if (this.lifecycle !== 'Established' || !this.state || !this.cs) return null
       const removed = this.leafIndex.get(peerId)
       if (removed === undefined) return null
-      const result = await createCommit(
-        { state: this.state, cipherSuite: this.cs, pskIndex: emptyPskIndex },
-        {
-          extraProposals: [{ proposalType: 'remove', remove: { removed } }],
-          wireAsPublicMessage: true,
-        },
-      )
-      if (this.candidateRejection(result.newState, null)) return null
+      const result = await createCommit({
+        context: mlsContext(this.cs),
+        state: this.state,
+        extraProposals: [{ proposalType: defaultProposalTypes.remove, remove: { removed } }],
+        wireAsPublicMessage: true,
+      })
+      if (this.candidateRejection(result.newState, null)) {
+        wipe(result.consumedOnReject)
+        return null
+      }
       this.members.delete(peerId)
       this.pinnedKeys.delete(peerId)
       this.adoptState(result.newState)
-      return encodeMlsMessage(result.commit)
+      wipe(result.consumed)
+      return encode(mlsMessageEncoder, result.commit)
     })
   }
 
@@ -379,22 +425,28 @@ export class RoomCrypto {
     if (!options?.kind || !mlsKindMatchesWire(options.kind, msg.wireformat)) {
       return { status: 'rejected', reason: 'frame kind mismatch' }
     }
-    if (msg.wireformat === 'mls_key_package') return { status: 'key-package' }
-    if (msg.wireformat === 'mls_welcome') return this.applyWelcome(msg.welcome, options.welcome)
+    if (msg.wireformat === wireformats.mls_key_package) return { status: 'key-package' }
+    if (msg.wireformat === wireformats.mls_welcome)
+      return this.applyWelcome(msg.welcome, options.welcome)
     if (this.lifecycle !== 'Established' || !this.state || !this.cs) {
       return { status: 'ignored', reason: 'group is not established' }
     }
-    if (msg.wireformat === 'mls_private_message')
+    if (msg.wireformat === wireformats.mls_private_message)
       return { status: 'ignored', reason: 'private message' }
-    if (msg.wireformat !== 'mls_public_message')
+    if (msg.wireformat !== wireformats.mls_public_message)
       return { status: 'ignored', reason: 'unsupported wire' }
     if (!options.accept || !this.commitIsAuthorized(msg.publicMessage.content, options.accept)) {
       return { status: 'ignored', reason: 'commit is not authorized' }
     }
-    const result = await processPublicMessage(this.state, msg.publicMessage, emptyPskIndex, this.cs)
+    const result = await processPublicMessage({
+      context: mlsContext(this.cs),
+      state: this.state,
+      publicMessage: msg.publicMessage,
+    })
     const rejection = this.candidateRejection(result.newState, null)
     if (rejection) return { status: 'rejected', reason: rejection }
     this.adoptState(result.newState)
+    wipe(result.consumed)
     return { status: 'commit', epoch: this.epoch }
   }
 
@@ -411,13 +463,12 @@ export class RoomCrypto {
     this.transition('Joining')
     let candidate: ClientState
     try {
-      candidate = await joinGroup(
+      candidate = await joinGroup({
+        context: mlsContext(this.cs),
         welcome,
-        this.keyPackage.publicPackage,
-        this.keyPackage.privatePackage,
-        emptyPskIndex,
-        this.cs,
-      )
+        keyPackage: this.keyPackage.publicPackage,
+        privateKeys: this.keyPackage.privatePackage,
+      })
     } catch {
       this.dropInitKey()
       this.transition('AwaitingWelcome')
@@ -472,19 +523,20 @@ export class RoomCrypto {
   }
 
   private commitIsAuthorized(content: FramedContent, accept: HandshakeAccept): boolean {
-    if (content.contentType !== 'commit') return false
-    if (content.sender.senderType !== 'member') return false
+    if (content.contentType !== contentTypes.commit) return false
+    if (content.sender.senderType !== senderTypes.member) return false
     const senderId = this.peerIdForLeaf(content.sender.leafIndex)
     if (!senderId || content.commit.proposals.length === 0) return false
     for (const item of content.commit.proposals) {
-      if (item.proposalOrRefType !== 'proposal') return false
+      if (item.proposalOrRefType !== proposalOrRefTypes.proposal) return false
       const proposal = item.proposal
-      if (proposal.proposalType === 'remove') {
+      if (!isDefaultProposal(proposal)) return false
+      if (proposal.proposalType === defaultProposalTypes.remove) {
         const peerId = this.peerIdForLeaf(proposal.remove.removed)
         if (!peerId || !accept.authorizedRemovals.has(peerId)) return false
         continue
       }
-      if (proposal.proposalType === 'add') {
+      if (proposal.proposalType === defaultProposalTypes.add) {
         const peerId = credentialPeerId(proposal.add.keyPackage)
         if (!peerId || this.leafIndex.has(peerId)) return false
         if (senderId !== accept.coordinatorId) return false
@@ -674,7 +726,7 @@ export const fingerprintFromPublicKey = (publicKey: Uint8Array): string =>
 
 export const credentialPeerId = (keyPackage: KeyPackage): string | null => {
   const cred = keyPackage.leafNode.credential
-  if (cred.credentialType !== 'basic') return null
+  if (!isDefaultCredential(cred) || cred.credentialType !== defaultCredentialTypes.basic) return null
   const peerId = td.decode(cred.identity)
   return peerId || null
 }
@@ -688,9 +740,11 @@ const indexLeaves = (
   const tree = state.ratchetTree
   for (let i = 0; i * 2 < tree.length; i += 1) {
     const node = tree[2 * i]
-    if (!node || node.nodeType !== 'leaf') continue
+    if (!node || node.nodeType !== nodeTypes.leaf) continue
     const cred = node.leaf.credential
-    if (cred.credentialType !== 'basic') return null
+    if (!isDefaultCredential(cred) || cred.credentialType !== defaultCredentialTypes.basic) {
+      return null
+    }
     const peerId = td.decode(cred.identity)
     if (!peerId || index.has(peerId)) return null
     const signature = node.leaf.signaturePublicKey

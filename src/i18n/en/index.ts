@@ -221,6 +221,15 @@ const en = {
   remote_control_open_input_monitoring: 'Open Input Monitoring settings',
   remote_control_recheck: 'Recheck permissions',
   remote_control_request_button: 'Request control',
+  update_ready: 'Version {version} is ready.',
+  update_restart: 'Restart and install',
+  update_check: 'Check for updates',
+  update_checking: 'Checking for updates',
+  update_downloading: 'Downloading update ({percent}%)',
+  update_not_available: 'You are up to date',
+  update_unsupported: 'Automatic updates are not available for this installation.',
+  update_unpackaged: 'Updates are only available in the installed app.',
+  update_failed: 'Update failed',
 } satisfies BaseTranslation
 
 export default en

@@ -15,5 +15,6 @@
     "checkJs": true,
     "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },
+  "exclude": ["web"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }
