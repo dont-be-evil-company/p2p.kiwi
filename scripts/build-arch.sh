@@ -326,21 +326,27 @@ write_pkgbuild "$pkgver" "$app_version" "$arch" "$pkgdesc" "$maintainer" "$url" 
 
 echo "Building Arch package (pkgname=$PKGNAME pkgver=$pkgver arch=$arch)..."
 makepkg_flags=(-f --clean --nodeps)
+# makepkg names the archive with CARCH, which stays the host architecture even
+# when --ignorearch is set. The AppImage arch has to be CARCH or the aarch64
+# package is written as x86_64 and the lookup below misses it.
+makepkg_env=(PKGDEST="$PKGDEST")
 if [[ "$(uname -m)" != "$arch" ]]; then
-  echo "Warning: host is $(uname -m) but the AppImage is $arch; using makepkg --ignorearch" >&2
-  makepkg_flags+=(-A)
+  echo "Warning: host is $(uname -m) but the AppImage is $arch; building with CARCH=$arch" >&2
+  makepkg_env+=(CARCH="$arch")
 fi
 
 (
   cd "$WORKDIR"
-  PKGDEST="$PKGDEST" makepkg "${makepkg_flags[@]}"
+  env "${makepkg_env[@]}" makepkg "${makepkg_flags[@]}"
 )
 
-shopt -s nullglob
-artifacts=("$PKGDEST/${PKGNAME}-${pkgver}-${PKGREL}-${arch}".pkg.tar.*)
-shopt -u nullglob
-if [[ ${#artifacts[@]} -eq 0 ]]; then
+mapfile -t artifacts < <(
+  cd "$WORKDIR"
+  env "${makepkg_env[@]}" makepkg --packagelist
+)
+if [[ ${#artifacts[@]} -eq 0 || ! -f ${artifacts[0]} ]]; then
   echo "Error: makepkg finished but no package was found in $PKGDEST" >&2
+  printf '  %s\n' "${artifacts[@]}" >&2
   exit 1
 fi
 
