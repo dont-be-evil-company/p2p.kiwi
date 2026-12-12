@@ -48,13 +48,20 @@ const frameMatchesDisplay = (frame: FrameSize, displays: FrameSize[]): boolean =
       Math.abs(frame.height - display.height) <= DISPLAY_MATCH_PX,
   )
 
-/** A portal window share still reports monitor, but its frame is smaller than every display. */
+/**
+ * A Linux portal window share still reports monitor, but its frame is smaller
+ * than every display. Windows and macOS report the surface honestly, and a
+ * scaled display's capture is often the DIP size rather than the physical one.
+ * Trusting that report keeps a full-screen share from losing pointer control.
+ */
 export const shareSurfaceFromFrame = (
   reported: string | undefined,
   frame: FrameSize,
   displays: FrameSize[],
+  trustReportedMonitor = false,
 ): ShareSurfaceKind | null => {
   if (reported === 'window' || reported === 'browser') return reported
+  if (reported === 'monitor' && trustReportedMonitor) return 'monitor'
   const sized = frame.width > 0 && frame.height > 0
   const matches = sized && frameMatchesDisplay(frame, displays)
   if (sized && !matches) return 'window'

@@ -67,6 +67,11 @@ tasks:
     cmds:
       - electron-builder --linux deb {{.CLI_ARGS}}
     silent: true
+  build:windows:
+    desc: Builds the app for Linux as a .AppImage package
+    cmds:
+      - electron-builder --windows {{.CLI_ARGS}}
+    silent: true
   build:linux:appimage:
     desc: Builds the app for Linux as a .AppImage package
     cmds:

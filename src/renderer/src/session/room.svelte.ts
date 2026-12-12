@@ -149,7 +149,7 @@ import {
   packagesForLink,
   type PendingKeyPackage,
 } from './mlsAdmission'
-import { controlPermitted } from './controlGate'
+import { controlPermitted, controlShouldWait } from './controlGate'
 import {
   bodyToFrame,
   chunkMlsFrame,
@@ -276,6 +276,7 @@ export class Room {
     string,
     Array<{ from: string; bytes: Uint8Array; fingerprint?: string }>
   >()
+  private earlyControl = new Map<string, ControlMessage[]>()
   private roomGeneration = 0
   private authorizedRemovals = new Set<string>()
   private rosterRolesAccepted = false
@@ -2088,6 +2089,7 @@ export class Room {
         (item) => !(item.linkId === link.pendingId && item.peerId === peerId),
       )
       this.refreshVerification()
+      this.refreshLinkPhases()
       if (bundle.welcome) {
         this.sendMlsFrame(
           link,
@@ -2159,6 +2161,11 @@ export class Room {
     const { inner, sender } = opened
     const phase = this.auths.get(link.pendingId)?.phase ?? 'TransportConnected'
     if (!controlPermitted(inner.t, phase)) {
+      if (controlShouldWait(inner.t, phase)) {
+        this.holdEarlyControl(link.pendingId, inner)
+        debugLog.info('room', 'held control until peer is authenticated', { t: inner.t, phase })
+        return
+      }
       debugLog.warn('room', 'dropped control before authentication', { t: inner.t, phase })
       return
     }
@@ -2432,8 +2439,10 @@ export class Room {
     this.sendCameraStateTo(link)
     this.refreshVerification()
     await this.activateMediaE2ee()
+    await this.flushEarlyControl(link)
     await this.flushEarlyKeyPackages(link)
     await this.flushPendingKeyPackages(link)
+    this.onMlsOpen(link)
   }
 
   private rejectLink(link: PeerLink): void {
@@ -2441,6 +2450,7 @@ export class Room {
     if (auth) closeAuth(auth)
     this.pendingKeyPackages = dropLinkPackages(this.pendingKeyPackages, link.pendingId)
     this.earlyKeyPackages.delete(link.pendingId)
+    this.earlyControl.delete(link.pendingId)
     this.queuedHelloAuth.delete(link.pendingId)
     this.closing.add(link.pendingId)
     if (link.remotePeerId) this.closing.add(link.remotePeerId)
@@ -2449,6 +2459,19 @@ export class Room {
     this.deleteLink(link)
     this.isLive = this.establishedRemoteIds().length > 0
     if (!this.isLive) this.setConnectionState('failed')
+  }
+
+  private holdEarlyControl(linkId: string, msg: ControlMessage): void {
+    const current = this.earlyControl.get(linkId) ?? []
+    this.earlyControl.set(linkId, [...current, msg].slice(-64))
+  }
+
+  private async flushEarlyControl(link: PeerLink): Promise<void> {
+    const held = this.earlyControl.get(link.pendingId)
+    if (!held?.length) return
+    this.earlyControl.delete(link.pendingId)
+    debugLog.info('room', 'flushing held control', { count: held.length })
+    for (const msg of held) await this.onControl(link, msg)
   }
 
   private holdEarlyKeyPackage(
@@ -2523,6 +2546,7 @@ export class Room {
       if (this.crypto.leafOf(auth.boundPeerId) === undefined) continue
       noteMembership(auth)
       if (this.crypto.hasRemoteMembers()) noteApplicationReady(auth)
+      void this.flushEarlyControl(link)
     }
   }
 
@@ -3261,6 +3285,7 @@ export class Room {
     this.queuedHelloAuth.delete(link.pendingId)
     this.pendingKeyPackages = dropLinkPackages(this.pendingKeyPackages, link.pendingId)
     this.earlyKeyPackages.delete(link.pendingId)
+    this.earlyControl.delete(link.pendingId)
     if (peerId) {
       this.removePeerById(peerId)
       window.KiwiApi.removeRemoteCursor?.(peerId)
@@ -4137,6 +4162,7 @@ export class Room {
     this.seenFingerprints.clear()
     this.pendingKeyPackages = []
     this.earlyKeyPackages.clear()
+    this.earlyControl.clear()
     this.pendingE2ee.clear()
     this.pendingOutbound = []
     this.addingMembers.clear()

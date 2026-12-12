@@ -15,7 +15,7 @@ import {
   keyPackageAwaitingAuth,
   packagesForLink,
 } from './mlsAdmission'
-import { controlPermitted } from './controlGate'
+import { controlPermitted, controlShouldWait } from './controlGate'
 import { acceptRemoteProof, bindPeer, claimHello, noteMembership, openPeerAuth } from './peerAuth'
 import {
   authorizeRemoteInput,
@@ -68,6 +68,12 @@ describe('trust boundaries', () => {
     expect(guest.boundPeerId).toBeNull()
     expect(guest.expectedPeerId).toBe('bonjour-user')
     expect(controlPermitted('roster', guest.phase)).toBe(false)
+    expect(controlShouldWait('mls', guest.phase)).toBe(true)
+    expect(controlShouldWait('mesh-offer', guest.phase)).toBe(true)
+    expect(controlShouldWait('chat', guest.phase)).toBe(false)
+    expect(controlShouldWait('hello', guest.phase)).toBe(false)
+    expect(controlShouldWait('chat', 'IdentityBound')).toBe(true)
+    expect(controlShouldWait('mls', 'IdentityBound')).toBe(false)
     expect(
       claimHello(
         guest,

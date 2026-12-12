@@ -30,4 +30,18 @@ describe('shareSurfaceFromFrame', () => {
     expect(shareSurfaceFromFrame('window', display, [display])).toBe('window')
     expect(shareSurfaceFromFrame('browser', { width: 800, height: 600 }, [display])).toBe('browser')
   })
+
+  it('keeps a reported monitor on platforms whose capturer does not lie', () => {
+    const physical = { width: 2880, height: 1620 }
+    const dip = { width: 1920, height: 1080 }
+    expect(shareSurfaceFromFrame('monitor', dip, [physical], true)).toBe('monitor')
+    expect(shareSurfaceFromFrame('window', dip, [physical, dip], true)).toBe('window')
+  })
+
+  it('accepts either the DIP size or the physical size of a display', () => {
+    const physical = { width: 2880, height: 1620 }
+    const dip = { width: 1920, height: 1080 }
+    expect(shareSurfaceFromFrame('monitor', dip, [physical, dip])).toBe('monitor')
+    expect(shareSurfaceFromFrame(undefined, physical, [physical, dip])).toBe('monitor')
+  })
 })

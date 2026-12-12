@@ -269,16 +269,27 @@ export class SidecarManager {
       }
     }
 
+    let markListening: () => void = () => undefined
+    let failListening: (error: Error) => void = () => undefined
+    const listening = new Promise<void>((resolve, reject) => {
+      markListening = resolve
+      failListening = reject
+    })
     const connected = new Promise<net.Socket>((resolve, reject) => {
+      const fail = (error: Error): void => {
+        clearTimeout(timer)
+        failListening(error)
+        reject(error)
+      }
       const timer = setTimeout(
-        () => reject(new Error('sidecar handshake timeout')),
+        () => fail(new Error('sidecar handshake timeout')),
         SIDECAR_HANDSHAKE_TIMEOUT_MS,
       )
       this.server = net.createServer((sock) => {
         clearTimeout(timer)
         resolve(sock)
       })
-      this.server.once('error', reject)
+      this.server.once('error', fail)
       this.server.listen(path, () => {
         if (process.platform !== 'win32') {
           try {
@@ -287,21 +298,25 @@ export class SidecarManager {
             // ignore
           }
         }
+        markListening()
       })
     })
-
-    this.child = this.spawnImpl(binary, ['--socket', path, '--token-file', tokenFile], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      env: { ...process.env },
-    })
-    this.attachChildLogs()
-    this.child.once('exit', (code) => {
-      this.logger.warn('sidecar exited', { code })
-      void this.handleExit()
-    })
+    void connected.catch(() => undefined)
 
     try {
+      // The pipe does not exist until listen finishes. The Windows sidecar
+      // connects once, so spawning before that makes it exit immediately.
+      await listening
+      this.child = this.spawnImpl(binary, ['--socket', path, '--token-file', tokenFile], {
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: { ...process.env },
+      })
+      this.attachChildLogs()
+      this.child.once('exit', (code) => {
+        this.logger.warn('sidecar exited', { code })
+        void this.handleExit()
+      })
       this.socket = await connected
       this.socket.on('data', (chunk) =>
         this.onData(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)),

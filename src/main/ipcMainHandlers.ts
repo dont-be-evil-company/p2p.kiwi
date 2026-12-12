@@ -135,16 +135,21 @@ export const ipcMainHandlersInit = (): void => {
         width: typeof width === 'number' && Number.isFinite(width) ? width : 0,
         height: typeof height === 'number' && Number.isFinite(height) ? height : 0,
       }
-      const displays = screen.getAllDisplays().map((display) => ({
-        id: display.id,
-        bounds: display.bounds,
-        scaleFactor: display.scaleFactor,
-        pixel: displayPixelSize(display.bounds, display.scaleFactor),
-      }))
+      const displays = screen.getAllDisplays().map((display) => {
+        const dip = { width: display.bounds.width, height: display.bounds.height }
+        return {
+          id: display.id,
+          bounds: display.bounds,
+          scaleFactor: display.scaleFactor,
+          dip,
+          pixel: displayPixelSize(display.bounds, display.scaleFactor),
+        }
+      })
       const resolved = shareSurfaceFromFrame(
         surface,
         frame,
-        displays.map((display) => display.pixel),
+        displays.flatMap((display) => [display.dip, display.pixel]),
+        process.platform !== 'linux',
       )
       const before = lastShareSource()
       console.info('[share-surface] classify', {
