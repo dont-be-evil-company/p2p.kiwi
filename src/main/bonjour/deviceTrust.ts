@@ -6,6 +6,16 @@ export type DevicePin = {
   pending: string | null
 }
 
+const sameKey = (left: string, right: string): boolean => {
+  if (left === right) return true
+  const a = decodeDeviceKey(left)
+  const b = decodeDeviceKey(right)
+  if (!a || !b || a.length !== b.length) return false
+  let diff = 0
+  for (let i = 0; i < a.length; i++) diff |= a[i]! ^ b[i]!
+  return diff === 0
+}
+
 export type PinDecision = 'pinned' | 'unchanged' | 'held' | 'invalid'
 
 /**
@@ -23,7 +33,8 @@ export class DeviceTrust {
       this.pins.set(peerId, { publicKey: encoded, verified: false, pending: null })
       return 'pinned'
     }
-    if (current.publicKey === encoded) return 'unchanged'
+    if (sameKey(current.publicKey, encoded)) return 'unchanged'
+    if (current.pending && sameKey(current.pending, encoded)) return 'unchanged'
     current.pending = encoded
     return 'held'
   }
@@ -51,9 +62,16 @@ export class DeviceTrust {
   allows(encoded: string): boolean {
     if (!decodeDeviceKey(encoded)) return false
     for (const pin of this.pins.values()) {
-      if (pin.publicKey === encoded) return true
+      if (sameKey(pin.publicKey, encoded)) return true
     }
     return false
+  }
+
+  /** True when this exact key is the held rotation for the peer. */
+  holds(peerId: string, encoded: string): boolean {
+    const pin = this.pins.get(peerId)
+    if (!pin?.pending || !sameKey(pin.pending, encoded)) return false
+    return !sameKey(pin.publicKey, encoded)
   }
 
   export(): Record<string, DevicePin> {

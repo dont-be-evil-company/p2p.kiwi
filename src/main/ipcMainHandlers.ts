@@ -424,6 +424,12 @@ export const ipcMainHandlersInit = (): void => {
     bonjourClient.rejectCall(callId),
   )
   ipcMain.handle('bonjour:hangup', async (_, callId: string) => bonjourClient.hangup(callId))
+  ipcMain.handle('bonjour:deviceKeyHeld', async (_, peerId: string, encoded: string) =>
+    bonjourClient.deviceKeyHeld(peerId, encoded),
+  )
+  ipcMain.handle('bonjour:confirmDeviceKey', async (_, peerId: string, encoded: string) =>
+    bonjourClient.confirmDeviceKey(peerId, encoded),
+  )
   ipcMain.handle(
     'bonjour:signal',
     async (_, callId: string, type: SignalType, peerPublicKey: string, payload: unknown) => {

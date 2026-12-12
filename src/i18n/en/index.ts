@@ -171,6 +171,7 @@ const en = {
   bonjour_incoming_call: 'Incoming call',
   bonjour_incoming_join: 'Wants to join',
   bonjour_error: 'Bonjour request failed',
+  bonjour_device_key_changed: '{username} is using a new device key. Accept it before this call?',
   bonjour_enabled: 'Enable Bonjour (optional contacts server)',
   bonjour_enabled_description:
     'When enabled, this app talks to the Bonjour server you configure. Media and MLS keys stay on your device. Off by default.',

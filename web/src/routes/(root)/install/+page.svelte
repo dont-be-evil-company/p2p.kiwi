@@ -148,8 +148,8 @@
 				<div role="alert" class="alert alert-info mt-5">
 					<span class="fa-solid fa-circle-info mr-2"></span>
 					<span
-						>The AppImage updates itself. The .deb, Flatpak, and snap packages do not; install a newer
-						release, or let that package's store update it.</span
+						>The AppImage updates itself. The .deb, Flatpak, and snap packages do not; install a
+						newer release, or let that package's store update it.</span
 					>
 				</div>
 			</div>
@@ -224,8 +224,8 @@
 			</div>
 			<div class={installSystem === 'aur' ? '' : 'hidden'}>
 				<p class="mb-5">
-					Install the Arch package. It keeps itself up to date, and a newer package still replaces an
-					older copy.
+					Install the Arch package. It keeps itself up to date, and a newer package still replaces
+					an older copy.
 				</p>
 				<div class="mb-5 text-left">
 					<CodeBlock

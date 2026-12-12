@@ -643,6 +643,11 @@ type RootTranslation = {
 	 */
 	bonjour_error: string
 	/**
+	 * {​u​s​e​r​n​a​m​e​}​ ​i​s​ ​u​s​i​n​g​ ​a​ ​n​e​w​ ​d​e​v​i​c​e​ ​k​e​y​.​ ​A​c​c​e​p​t​ ​i​t​ ​b​e​f​o​r​e​ ​t​h​i​s​ ​c​a​l​l​?
+	 * @param {unknown} username
+	 */
+	bonjour_device_key_changed: RequiredParams<'username'>
+	/**
 	 * E​n​a​b​l​e​ ​B​o​n​j​o​u​r​ ​(​o​p​t​i​o​n​a​l​ ​c​o​n​t​a​c​t​s​ ​s​e​r​v​e​r​)
 	 */
 	bonjour_enabled: string
@@ -1482,6 +1487,10 @@ export type TranslationFunctions = {
 	 * Bonjour request failed
 	 */
 	bonjour_error: () => LocalizedString
+	/**
+	 * {username} is using a new device key. Accept it before this call?
+	 */
+	bonjour_device_key_changed: (arg: { username: unknown }) => LocalizedString
 	/**
 	 * Enable Bonjour (optional contacts server)
 	 */

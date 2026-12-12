@@ -174,6 +174,8 @@ const en = {
   bonjour_incoming_call: 'Eingehender Anruf',
   bonjour_incoming_join: 'Möchte beitreten',
   bonjour_error: 'Bonjour-Anfrage fehlgeschlagen',
+  bonjour_device_key_changed:
+    '{username} verwendet einen neuen Geräteschlüssel. Vor diesem Anruf akzeptieren?',
   bonjour_enabled: 'Bonjour aktivieren (optionaler Kontakt-Server)',
   bonjour_enabled_description:
     'Wenn aktiv, spricht die App mit dem konfigurierten Bonjour-Server. Medien und MLS-Schlüssel bleiben auf dem Gerät. Standardmäßig aus.',

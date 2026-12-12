@@ -51,7 +51,18 @@ const run = () => {
     try {
       execFileSync(
         'gh',
-        ['release', 'download', tag, '--repo', REPO, '--pattern', 'latest*.yml', '--dir', tmp, '--clobber'],
+        [
+          'release',
+          'download',
+          tag,
+          '--repo',
+          REPO,
+          '--pattern',
+          'latest*.yml',
+          '--dir',
+          tmp,
+          '--clobber',
+        ],
         { stdio: 'inherit' },
       )
     } catch (error) {

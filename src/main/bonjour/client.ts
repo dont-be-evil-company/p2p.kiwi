@@ -301,6 +301,17 @@ export class BonjourClient {
     writeFileSync(this.pinsPath(), JSON.stringify(this.deviceTrust.export()), { mode: 0o600 })
   }
 
+  deviceKeyHeld(peerId: string, encoded: string): boolean {
+    return this.deviceTrust.holds(peerId, encoded)
+  }
+
+  confirmDeviceKey(peerId: string, encoded: string): boolean {
+    if (!this.deviceTrust.holds(peerId, encoded)) return false
+    const ok = this.deviceTrust.confirm(peerId)
+    if (ok) this.savePins()
+    return ok
+  }
+
   private noteDeviceKey(peerId: string, encoded: unknown, verified = false): void {
     if (typeof encoded !== 'string') return
     const decision = verified

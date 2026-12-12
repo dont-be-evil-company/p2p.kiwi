@@ -172,6 +172,8 @@ const fr = {
   bonjour_incoming_call: 'Appel entrant',
   bonjour_incoming_join: 'Souhaite rejoindre',
   bonjour_error: 'Échec de la requête Bonjour',
+  bonjour_device_key_changed:
+    '{username} utilise une nouvelle clé d’appareil. L’accepter avant cet appel ?',
   bonjour_enabled: 'Activer Bonjour (serveur de contacts facultatif)',
   bonjour_enabled_description:
     'Une fois activé, l’application contacte le serveur Bonjour configuré. Les médias et les clés MLS restent sur l’appareil. Désactivé par défaut.',
@@ -228,7 +230,8 @@ const fr = {
   update_checking: 'Recherche de mises à jour',
   update_downloading: 'Téléchargement de la mise à jour ({percent}%)',
   update_not_available: 'Vous êtes à jour',
-  update_unsupported: 'Les mises à jour automatiques ne sont pas disponibles pour cette installation.',
+  update_unsupported:
+    'Les mises à jour automatiques ne sont pas disponibles pour cette installation.',
   update_unpackaged: 'Les mises à jour ne sont disponibles que dans l’application installée.',
   update_failed: 'Échec de la mise à jour',
 } satisfies BaseTranslation

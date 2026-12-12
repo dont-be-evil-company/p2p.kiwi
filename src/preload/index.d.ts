@@ -243,6 +243,8 @@ type KiwiApi = {
     acceptCall: (callId: string) => Promise<unknown>
     rejectCall: (callId: string) => Promise<unknown>
     hangup: (callId: string) => Promise<unknown>
+    deviceKeyHeld: (peerId: string, publicKey: string) => Promise<boolean>
+    confirmDeviceKey: (peerId: string, publicKey: string) => Promise<boolean>
     signal: (
       callId: string,
       type: string,

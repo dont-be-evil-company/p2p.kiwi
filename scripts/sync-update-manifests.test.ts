@@ -14,7 +14,8 @@ path: p2p-kiwi_x86_64.AppImage
 sha512: abc
 `
     const output = rewriteManifest(input, 'v3.11.0')
-    const release = 'https://github.com/dont-be-evil-company/p2p.kiwi/releases/download/v3.11.0/p2p-kiwi_x86_64.AppImage'
+    const release =
+      'https://github.com/dont-be-evil-company/p2p.kiwi/releases/download/v3.11.0/p2p-kiwi_x86_64.AppImage'
     expect(output).toContain(`url: ${release}`)
     expect(output).toContain(`path: ${release}`)
     expect(output).toContain('url: https://example.com/already.deb')

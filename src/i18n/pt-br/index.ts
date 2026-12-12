@@ -173,6 +173,8 @@ const pt_br = {
   bonjour_incoming_call: 'Chamada recebida',
   bonjour_incoming_join: 'Quer entrar',
   bonjour_error: 'Falha na solicitação Bonjour',
+  bonjour_device_key_changed:
+    '{username} está usando uma nova chave de dispositivo. Aceitar antes desta chamada?',
   bonjour_enabled: 'Ativar Bonjour (servidor de contatos opcional)',
   bonjour_enabled_description:
     'Quando ativado, o app fala com o servidor Bonjour configurado. Mídia e chaves MLS ficam no dispositivo. Desligado por padrão.',

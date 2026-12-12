@@ -342,6 +342,10 @@ const KiwiApi = {
     acceptCall: (callId: string) => ipcRenderer.invoke('bonjour:acceptCall', callId),
     rejectCall: (callId: string) => ipcRenderer.invoke('bonjour:rejectCall', callId),
     hangup: (callId: string) => ipcRenderer.invoke('bonjour:hangup', callId),
+    deviceKeyHeld: (peerId: string, publicKey: string) =>
+      ipcRenderer.invoke('bonjour:deviceKeyHeld', peerId, publicKey),
+    confirmDeviceKey: (peerId: string, publicKey: string) =>
+      ipcRenderer.invoke('bonjour:confirmDeviceKey', peerId, publicKey),
     signal: (callId: string, type: string, peerPublicKey: string, payload: unknown) =>
       ipcRenderer.invoke('bonjour:signal', callId, type, peerPublicKey, payload),
     setPresence: (status: 'available' | 'busy' | 'offline') =>

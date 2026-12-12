@@ -536,11 +536,32 @@
     }
   }
 
+  const acceptChangedDeviceKey = async (
+    peerId: string,
+    publicKey: string,
+    username: string,
+  ): Promise<boolean> => {
+    if (!(await window.KiwiApi.bonjour.deviceKeyHeld(peerId, publicKey))) return true
+    if (!window.confirm(L.bonjour_device_key_changed({ username }))) return false
+    const ok = await window.KiwiApi.bonjour.confirmDeviceKey(peerId, publicKey)
+    if (!ok) toast.show('error', L.bonjour_error())
+    return ok
+  }
+
   const onCall = async (contact: (typeof contacts)[0], kind: 'start' | 'join'): Promise<void> => {
     let startedId: string | null = null
     try {
       if (!contact.devicePublicKey) {
         throw new Error('contact has no encryption key yet; ask them to sign in again')
+      }
+      if (
+        !(await acceptChangedDeviceKey(
+          contact.userId,
+          contact.devicePublicKey,
+          contact.username,
+        ))
+      ) {
+        return
       }
       signalingFailed = false
       if (kind === 'start' && !room.isLive && !sessionStarted) {
@@ -593,9 +614,7 @@
   const onAcceptCall = async (): Promise<void> => {
     if (!bonjourIncoming.call) return
     const call = bonjourIncoming.call
-    bonjourIncoming.call = null
-    bonjourIncoming.callerName = ''
-    bonjourIncoming.callerImage = null
+    const callerName = bonjourIncoming.callerName || contactName(call.fromUserId)
     try {
       signalingFailed = false
       let key = call.peerPublicKey ?? keyFor(call.fromUserId)
@@ -606,6 +625,10 @@
       if (!key) {
         throw new Error('contact has no encryption key yet; ask them to sign in again')
       }
+      if (!(await acceptChangedDeviceKey(call.fromUserId, key, callerName))) return
+      bonjourIncoming.call = null
+      bonjourIncoming.callerName = ''
+      bonjourIncoming.callerImage = null
       await window.KiwiApi.bonjour.acceptCall(call.callId)
       registerCall(call.callId, call.fromUserId, key)
       if (room.isLive || (call.kind === 'join' && appState.isHosting)) {

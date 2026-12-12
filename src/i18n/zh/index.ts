@@ -163,6 +163,7 @@ const zh = {
   bonjour_incoming_call: '收到 来电',
   bonjour_incoming_join: '请求加入通话',
   bonjour_error: 'Bonjour 请求失败',
+  bonjour_device_key_changed: '{username} 正在使用新的设备密钥。接听前要接受它吗？',
   bonjour_enabled: '启用 Bonjour（可选联系人服务器）',
   bonjour_enabled_description:
     '启用后，应用会连接你配置的 Bonjour 服务器。媒体和 MLS 密钥仍保留在本机。默认关闭。',

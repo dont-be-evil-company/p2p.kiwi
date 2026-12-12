@@ -726,7 +726,8 @@ export const fingerprintFromPublicKey = (publicKey: Uint8Array): string =>
 
 export const credentialPeerId = (keyPackage: KeyPackage): string | null => {
   const cred = keyPackage.leafNode.credential
-  if (!isDefaultCredential(cred) || cred.credentialType !== defaultCredentialTypes.basic) return null
+  if (!isDefaultCredential(cred) || cred.credentialType !== defaultCredentialTypes.basic)
+    return null
   const peerId = td.decode(cred.identity)
   return peerId || null
 }

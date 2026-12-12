@@ -90,8 +90,23 @@ describe('device pins', () => {
     expect(trust.observe('peer', next)).toBe('held')
     expect(trust.expected('peer')).toBe(first)
     expect(trust.allows(next)).toBe(false)
+    expect(trust.holds('peer', next)).toBe(true)
+    expect(trust.holds('peer', first)).toBe(false)
     expect(trust.confirm('peer')).toBe(true)
+    expect(trust.holds('peer', next)).toBe(false)
     expect(trust.expected('peer')).toBe(next)
+    expect(trust.allows(next)).toBe(true)
+  })
+
+  it('treats base64 and base64url of the same key as one pin', () => {
+    const trust = new DeviceTrust()
+    const raw = pair().publicKey
+    const standard = Buffer.from(raw).toString('base64')
+    const url = Buffer.from(raw).toString('base64url')
+    expect(trust.observe('peer', standard)).toBe('pinned')
+    expect(trust.observe('peer', url)).toBe('unchanged')
+    expect(trust.allows(url)).toBe(true)
+    expect(trust.holds('peer', url)).toBe(false)
   })
 
   it('stores a direct-invite coordinator key as verified', () => {
