@@ -102,6 +102,14 @@ type RootTranslation = {
 	 */
 	language_description: string
 	/**
+	 * M​i​n​i​m​i​z​e​ ​t​o​ ​t​r​a​y
+	 */
+	minimize_to_tray: string
+	/**
+	 * C​l​o​s​i​n​g​ ​t​h​e​ ​w​i​n​d​o​w​ ​k​e​e​p​s​ ​p​2​p​.​k​i​w​i​ ​r​u​n​n​i​n​g​ ​i​n​ ​t​h​e​ ​t​r​a​y​.
+	 */
+	minimize_to_tray_description: string
+	/**
 	 * M​e​d​i​a
 	 */
 	media: string
@@ -209,6 +217,42 @@ type RootTranslation = {
 	 * T​e​r​m​s​ ​o​f​ ​s​e​r​v​i​c​e
 	 */
 	terms_of_service: string
+	/**
+	 * T​u​r​n​ ​v​i​r​t​u​a​l​ ​c​u​r​s​o​r​s​ ​o​f​f
+	 */
+	tray_cursors_off: string
+	/**
+	 * T​u​r​n​ ​v​i​r​t​u​a​l​ ​c​u​r​s​o​r​s​ ​o​n
+	 */
+	tray_cursors_on: string
+	/**
+	 * N​o​t​ ​i​n​ ​a​ ​c​a​l​l
+	 */
+	tray_idle: string
+	/**
+	 * I​n​ ​a​ ​c​a​l​l
+	 */
+	tray_in_call: string
+	/**
+	 * L​e​a​v​e​ ​c​a​l​l
+	 */
+	tray_leave_call: string
+	/**
+	 * M​u​t​e
+	 */
+	tray_mute: string
+	/**
+	 * Q​u​i​t
+	 */
+	tray_quit: string
+	/**
+	 * S​h​o​w
+	 */
+	tray_show: string
+	/**
+	 * U​n​m​u​t​e
+	 */
+	tray_unmute: string
 	/**
 	 * U​s​e​r​n​a​m​e
 	 */
@@ -635,6 +679,11 @@ type RootTranslation = {
 	 */
 	bonjour_incoming_call: string
 	/**
+	 * {​u​s​e​r​n​a​m​e​}​ ​s​e​n​t​ ​a​ ​c​o​n​t​a​c​t​ ​r​e​q​u​e​s​t
+	 * @param {unknown} username
+	 */
+	bonjour_contact_request: RequiredParams<'username'>
+	/**
 	 * W​a​n​t​s​ ​t​o​ ​j​o​i​n
 	 */
 	bonjour_incoming_join: string
@@ -956,6 +1005,14 @@ export type TranslationFunctions = {
 	 */
 	language_description: () => LocalizedString
 	/**
+	 * Minimize to tray
+	 */
+	minimize_to_tray: () => LocalizedString
+	/**
+	 * Closing the window keeps p2p.kiwi running in the tray.
+	 */
+	minimize_to_tray_description: () => LocalizedString
+	/**
 	 * Media
 	 */
 	media: () => LocalizedString
@@ -1063,6 +1120,42 @@ export type TranslationFunctions = {
 	 * Terms of service
 	 */
 	terms_of_service: () => LocalizedString
+	/**
+	 * Turn virtual cursors off
+	 */
+	tray_cursors_off: () => LocalizedString
+	/**
+	 * Turn virtual cursors on
+	 */
+	tray_cursors_on: () => LocalizedString
+	/**
+	 * Not in a call
+	 */
+	tray_idle: () => LocalizedString
+	/**
+	 * In a call
+	 */
+	tray_in_call: () => LocalizedString
+	/**
+	 * Leave call
+	 */
+	tray_leave_call: () => LocalizedString
+	/**
+	 * Mute
+	 */
+	tray_mute: () => LocalizedString
+	/**
+	 * Quit
+	 */
+	tray_quit: () => LocalizedString
+	/**
+	 * Show
+	 */
+	tray_show: () => LocalizedString
+	/**
+	 * Unmute
+	 */
+	tray_unmute: () => LocalizedString
 	/**
 	 * Username
 	 */
@@ -1479,6 +1572,10 @@ export type TranslationFunctions = {
 	 * Incoming call
 	 */
 	bonjour_incoming_call: () => LocalizedString
+	/**
+	 * {username} sent a contact request
+	 */
+	bonjour_contact_request: (arg: { username: unknown }) => LocalizedString
 	/**
 	 * Wants to join
 	 */

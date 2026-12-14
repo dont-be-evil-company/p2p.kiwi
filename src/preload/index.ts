@@ -2,6 +2,7 @@ import { ipcRenderer } from 'electron'
 import { contextBridge } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { UpdateState } from '../shared/updates'
+import type { TrayStatus } from '../shared/tray'
 
 let HANDLE_URL_CLICKS = true
 
@@ -139,6 +140,7 @@ const KiwiApi = {
       meta: boolean
       key: 'Escape'
     }
+    minimizeToTray?: boolean
   }> => {
     return await ipcRenderer.invoke('getSettings')
   },
@@ -165,8 +167,32 @@ const KiwiApi = {
       meta: boolean
       key: 'Escape'
     }
+    minimizeToTray?: boolean
   }): Promise<void> => {
     ipcRenderer.invoke('updateSettings', settings)
+  },
+  setTrayStatus: (status: TrayStatus): void => {
+    ipcRenderer.send('tray:status', status)
+  },
+  onTrayAction: (
+    handler: (action: 'leave' | 'toggle-microphone' | 'toggle-cursors') => void,
+  ): (() => void) => {
+    const listener = (
+      _event: unknown,
+      action: 'leave' | 'toggle-microphone' | 'toggle-cursors',
+    ): void => {
+      handler(action)
+    }
+    ipcRenderer.on('tray:action', listener)
+    return () => {
+      ipcRenderer.removeListener('tray:action', listener)
+    }
+  },
+  showOsNotification: (notice: { tag: string; title: string; body: string }): void => {
+    ipcRenderer.send('notify:show', notice)
+  },
+  closeOsNotification: (tag: string): void => {
+    ipcRenderer.send('notify:close', tag)
   },
   getDeviceIdentity: async (): Promise<{
     publicKey: string

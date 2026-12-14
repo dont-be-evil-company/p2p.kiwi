@@ -30,6 +30,7 @@ export type SettingsData = {
   iceServers: IceServer[]
   bonjourEnabled?: boolean
   bonjourServerUrl?: string
+  minimizeToTray?: boolean
   emergencyHotkey?: {
     ctrl: boolean
     alt: boolean

@@ -1,5 +1,6 @@
 import type { ElectronAPI } from '@electron-toolkit/preload'
 import type { UpdateState } from '../shared/updates'
+import type { TrayStatus } from '../shared/tray'
 
 type IceServer = {
   urls: string
@@ -149,6 +150,7 @@ type KiwiApi = {
     bonjourEnabled?: boolean
     bonjourServerUrl?: string
     emergencyHotkey?: EmergencyHotkey
+    minimizeToTray?: boolean
   }) => Promise<void>
   getSettings: () => Promise<{
     username: string
@@ -167,7 +169,14 @@ type KiwiApi = {
     bonjourEnabled?: boolean
     bonjourServerUrl?: string
     emergencyHotkey?: EmergencyHotkey
+    minimizeToTray?: boolean
   }>
+  setTrayStatus: (status: TrayStatus) => void
+  onTrayAction: (
+    handler: (action: 'leave' | 'toggle-microphone' | 'toggle-cursors') => void,
+  ) => () => void
+  showOsNotification: (notice: { tag: string; title: string; body: string }) => void
+  closeOsNotification: (tag: string) => void
   getAppVersion: () => Promise<string>
   getUpdateState: () => Promise<UpdateState>
   checkForUpdates: () => Promise<UpdateState>

@@ -17,6 +17,7 @@
   import { iceFailureText } from './session/connectionFailureText'
   import { recoverFailedConnection } from './session/recoverFailedConnection'
   import { inviteTokenInput, normalizeInviteToken } from './session/inviteToken'
+  import { syncScopedNotifications } from './osNotify'
 
   const CONTACTS_POLL_MS = 30_000
 
@@ -473,6 +474,7 @@
     }, CONTACTS_POLL_MS)
     return (): void => {
       clearInterval(poll)
+      syncScopedNotifications('contact:', [])
       bonjourIncoming.call = null
       bonjourIncoming.callerName = ''
       bonjourIncoming.callerImage = null
@@ -480,6 +482,17 @@
       bonjourIncoming.reject = (): void => {}
       void window.KiwiApi.bonjour.setPresence('offline')
     }
+  })
+
+  $effect(() => {
+    syncScopedNotifications(
+      'contact:',
+      incoming.map((req) => ({
+        tag: `contact:${req.id}`,
+        title: L.bonjour_incoming(),
+        body: L.bonjour_contact_request({ username: req.username }),
+      })),
+    )
   })
 
   $effect(() => {

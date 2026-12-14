@@ -17,6 +17,7 @@ import { DEFAULT_EMERGENCY_HOTKEY, isEmergencyHotkey } from '../shared/emergency
 import { loadOrCreateIdentity } from './identityStore'
 import { hasRoutableIpv6 } from './networkFamily'
 import { bonjourClient } from './bonjour/client'
+import { emitSettingsSaved } from './settingsBus'
 import { isClosedStreamError } from './bonjour/trpc'
 import type { CallKind, PresenceStatus, SignalType } from './bonjour/types'
 
@@ -270,6 +271,7 @@ export const ipcMainHandlersInit = (): void => {
   ipcMain.handle('updateSettings', async (_, settings): Promise<void> => {
     const settingsKeeperInstance = await settingsKeeper()
     settingsKeeperInstance.set(settings)
+    emitSettingsSaved(settings)
     sidecarManager.setDebugLogs(Boolean(settings?.debugLogsEnabled))
     if (isEmergencyHotkey(settings?.emergencyHotkey)) {
       remoteControlBridge.setHotkey(settings.emergencyHotkey)

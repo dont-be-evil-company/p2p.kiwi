@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import { L } from './translations'
   import { appState } from './appState.svelte'
   import { toast } from './toastState.svelte'
@@ -19,6 +19,7 @@
   import { connectThrownText } from './session/connectionFailureText'
   import { pointInVideoContent } from './session/videoContentPoint'
   import brokenVideoUrl from '../../assets/broken-video.svg?url'
+  import { syncScopedNotifications } from './osNotify'
 
   let {
     room,
@@ -286,9 +287,22 @@
       document.removeEventListener('fullscreenchange', syncCapture)
       document.removeEventListener('focusin', syncCapture)
       document.removeEventListener('focusout', syncCapture)
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
       navigator.keyboard?.unlock()
     }
+  })
+
+  onDestroy(() => {
+    syncScopedNotifications('control:', [])
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
+  })
+
+  $effect(() => {
+    const items = room.remoteControlRequests.map((request) => ({
+      tag: `control:${request.peerId}`,
+      title: L.remote_control(),
+      body: L.remote_control_request({ name: request.username }),
+    }))
+    syncScopedNotifications('control:', items)
   })
 
   $effect(() => {

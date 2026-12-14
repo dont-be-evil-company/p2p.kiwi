@@ -17,6 +17,7 @@
   import { sessionRoom as room } from './session/sessionStore.svelte'
   import { L } from './translations'
   import { onMount } from 'svelte'
+  import type { TrayCursors, TrayMicrophone } from '../../shared/tray'
 
   let screenPicker: ScreenPicker | undefined = $state()
   let closedDrawerForCall = false
@@ -32,6 +33,55 @@
       appState.bonjourVisible = false
     }
     if (!room.isLive || appState.sessionSource !== 'bonjour') closedDrawerForCall = false
+  })
+
+  onMount(() =>
+    window.KiwiApi.onTrayAction((action) => {
+      if (action === 'leave') {
+        void room
+          .leave()
+          .catch((error: unknown) => {
+            console.error(error)
+          })
+          .finally(() => {
+            appState.resetSession()
+          })
+        return
+      }
+      if (action === 'toggle-microphone') {
+        room.ToggleMicrophone()
+        return
+      }
+      room.ToggleRemoteCursors(!room.cursorsEnabled)
+    }),
+  )
+
+  $effect(() => {
+    const inCall = appState.isHosting || appState.isWatching || room.isLive
+    const microphone: TrayMicrophone =
+      !inCall || !room.hasAudioInput ? 'unavailable' : room.microphoneActive ? 'live' : 'muted'
+    const cursors: TrayCursors =
+      !inCall || !room.isPresenter || !room.displayStreamActive || room.windowShare
+        ? 'unavailable'
+        : room.cursorsEnabled
+          ? 'on'
+          : 'off'
+    window.KiwiApi.setTrayStatus({
+      inCall,
+      microphone,
+      cursors,
+      labels: {
+        inCall: L.tray_in_call(),
+        idle: L.tray_idle(),
+        show: L.tray_show(),
+        quit: L.tray_quit(),
+        leave: L.tray_leave_call(),
+        mute: L.tray_mute(),
+        unmute: L.tray_unmute(),
+        cursorsOn: L.tray_cursors_on(),
+        cursorsOff: L.tray_cursors_off(),
+      },
+    })
   })
 
   onMount(async () => {

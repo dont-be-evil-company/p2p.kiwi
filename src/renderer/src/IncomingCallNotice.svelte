@@ -3,6 +3,7 @@
   import { L } from './translations'
   import { bonjourIncoming } from './bonjourIncoming.svelte'
   import { syncIncomingRing } from './session/incomingCallSound'
+  import { syncScopedNotifications } from './osNotify'
 
   let imageBroken = $state(false)
 
@@ -15,8 +16,25 @@
     syncIncomingRing(bonjourIncoming.call?.callId ?? null)
   })
 
+  $effect(() => {
+    const call = bonjourIncoming.call
+    if (!call) {
+      syncScopedNotifications('call:', [])
+      return
+    }
+    const title = call.kind === 'join' ? L.bonjour_incoming_join() : L.bonjour_incoming_call()
+    syncScopedNotifications('call:', [
+      {
+        tag: `call:${call.callId}`,
+        title,
+        body: bonjourIncoming.callerName,
+      },
+    ])
+  })
+
   onDestroy(() => {
     syncIncomingRing(null)
+    syncScopedNotifications('call:', [])
   })
 </script>
 

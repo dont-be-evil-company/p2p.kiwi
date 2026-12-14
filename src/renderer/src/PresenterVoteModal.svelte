@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte'
   import { L } from './translations'
   import type { Room } from './session/room.svelte'
+  import { syncScopedNotifications } from './osNotify'
 
   let { room }: { room: Room } = $props()
 
@@ -11,6 +13,26 @@
   const isTarget = $derived(Boolean(vote && vote.candidateId === room.localPeerId))
   const showVote = $derived(Boolean(vote && room.localVoteCast === null && !isTarget))
   const showTargetNotice = $derived(Boolean(isKick && isTarget))
+
+  $effect(() => {
+    if (!vote || vote.requesterId === room.localPeerId || (!showVote && !showTargetNotice)) {
+      syncScopedNotifications('vote:', [])
+      return
+    }
+    const name = candidate?.username ?? ''
+    const body = showTargetNotice
+      ? L.vote_removing_you()
+      : isKick
+        ? L.vote_remove({ name })
+        : isRecord
+          ? L.recording_vote_request({ name })
+          : L.vote_in_progress({ name })
+    syncScopedNotifications('vote:', [{ tag: `vote:${vote.voteId}`, title: 'p2p.kiwi', body }])
+  })
+
+  onDestroy(() => {
+    syncScopedNotifications('vote:', [])
+  })
 </script>
 
 {#if showVote && vote}

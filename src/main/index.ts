@@ -1,8 +1,8 @@
-import { app, shell, BrowserWindow } from 'electron'
+import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import path from 'path'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import icon from '../../resources/icon.png?asset'
+import icon from '../../build/icons/512x512.png?asset'
 import { applyChromiumFlags } from './chromiumFlags'
 import { windowStateKeeper, settingsKeeper } from './stateKeeper'
 import { ipcMainHandlersInit, sidecarManager } from './ipcMainHandlers'
@@ -12,6 +12,10 @@ import { bonjourClient } from './bonjour/client'
 import { isBonjourAuthUrl } from './bonjour/urls'
 import { kiwiUrlFromArgv } from './kiwiUrl'
 import { initUpdater } from './updater'
+import { onSettingsSaved } from './settingsBus'
+import { createTray } from './tray'
+import { createOsNotifications } from './osNotifications'
+import { defaultTrayStatus, isTrayStatus, type TrayStatus } from '../shared/tray'
 
 applyChromiumFlags()
 
@@ -26,6 +30,10 @@ if (!hasSingleInstanceLock) {
   let MAIN_WINDOW: BrowserWindow | null = null
   let rendererReady = false
   let pendingKiwiUrl: string | null = null
+  let minimizeToTray = false
+  let quitting = false
+  let trayStatus: TrayStatus = defaultTrayStatus()
+  let tray: { refresh: () => void; destroy: () => void } | null = null
 
   if (process.defaultApp) {
     if (process.argv.length >= 2) {
@@ -39,6 +47,47 @@ if (!hasSingleInstanceLock) {
   } else {
     app.setAsDefaultProtocolClient(CUSTOM_PROTOCOL)
     app.setAsDefaultProtocolClient(LEGACY_PROTOCOL)
+  }
+
+  const showMain = (): void => {
+    if (!MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) {
+      void createWindow()
+      return
+    }
+    if (MAIN_WINDOW.isMinimized()) MAIN_WINDOW.restore()
+    MAIN_WINDOW.show()
+    MAIN_WINDOW.focus()
+  }
+
+  const notifications = createOsNotifications({ icon, show: showMain })
+
+  const sendTrayAction = (action: 'leave' | 'toggle-microphone' | 'toggle-cursors'): void => {
+    if (!MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) return
+    MAIN_WINDOW.webContents.send('tray:action', action)
+  }
+
+  const applyTray = (enabled: boolean): void => {
+    const wasEnabled = minimizeToTray
+    minimizeToTray = enabled
+    if (enabled) {
+      if (!tray) {
+        tray = createTray({
+          icon,
+          show: showMain,
+          quit: () => {
+            quitting = true
+            app.quit()
+          },
+          action: sendTrayAction,
+          status: () => trayStatus,
+        })
+      }
+      return
+    }
+    tray?.destroy()
+    tray = null
+    if (wasEnabled && MAIN_WINDOW && !MAIN_WINDOW.isDestroyed() && !MAIN_WINDOW.isVisible())
+      showMain()
   }
 
   const deliverKiwiUrl = (url: string): void => {
@@ -63,10 +112,7 @@ if (!hasSingleInstanceLock) {
   }
 
   app.on('second-instance', (_, commandLine) => {
-    if (MAIN_WINDOW && !MAIN_WINDOW.isDestroyed()) {
-      if (MAIN_WINDOW.isMinimized()) MAIN_WINDOW.restore()
-      MAIN_WINDOW.focus()
-    }
+    if (MAIN_WINDOW && !MAIN_WINDOW.isDestroyed()) showMain()
     const url = kiwiUrlFromArgv(commandLine)
     if (url) deliverKiwiUrl(url)
   })
@@ -77,6 +123,7 @@ if (!hasSingleInstanceLock) {
   })
 
   app.on('before-quit', () => {
+    quitting = true
     bonjourClient.cancelLogin()
   })
 
@@ -115,7 +162,12 @@ if (!hasSingleInstanceLock) {
       win.show()
     })
 
-    win.on('close', () => {
+    win.on('close', (event) => {
+      if (!quitting && minimizeToTray) {
+        event.preventDefault()
+        win.hide()
+        return
+      }
       for (const other of BrowserWindow.getAllWindows()) {
         if (other !== win) other.close()
       }
@@ -145,6 +197,19 @@ if (!hasSingleInstanceLock) {
     })
 
     ipcMainHandlersInit()
+    ipcMain.on('tray:status', (_event, status) => {
+      if (!isTrayStatus(status)) return
+      trayStatus = status
+      tray?.refresh()
+    })
+    ipcMain.on('notify:show', (event, payload) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      if (!win) return
+      notifications.show(payload, win)
+    })
+    ipcMain.on('notify:close', (_event, tag) => {
+      notifications.close(tag)
+    })
 
     const settings = await settingsKeeper()
     sidecarManager.setDebugLogs(Boolean(settings.get().debugLogsEnabled))
@@ -155,16 +220,20 @@ if (!hasSingleInstanceLock) {
     if (coldStartUrl) pendingKiwiUrl = coldStartUrl
 
     await createWindow()
+    applyTray(Boolean(prefs.minimizeToTray))
+    onSettingsSaved((next) => applyTray(Boolean(next.minimizeToTray)))
     initUpdater(() => (MAIN_WINDOW && !MAIN_WINDOW.isDestroyed() ? MAIN_WINDOW : null))
     if (MAIN_WINDOW) bonjourClient.attachWindow(MAIN_WINDOW)
     if (prefs.bonjourEnabled) await bonjourClient.configured(prefs.bonjourServerUrl)
 
     app.on('activate', function () {
-      if (BrowserWindow.getAllWindows().length === 0) void createWindow()
+      if (!MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) void createWindow()
+      else showMain()
     })
   })
 
   app.on('window-all-closed', () => {
+    if (minimizeToTray) return
     if (process.platform !== 'darwin') {
       app.quit()
     }

@@ -27,6 +27,7 @@
   let microphoneDeviceId = $state('')
   let bonjourEnabled = $state(false)
   let bonjourServerUrl = $state('https://bonjour.p2p.kiwi')
+  let minimizeToTray = $state(false)
   let emergencyHotkey = $state<EmergencyHotkey>({ ...DEFAULT_EMERGENCY_HOTKEY })
   let cameras = $state<MediaDeviceInfo[]>([])
   let microphones = $state<MediaDeviceInfo[]>([])
@@ -79,6 +80,7 @@
         iceServers: iceServersValue.split('\n').map((srv) => JSON.parse(srv)),
         bonjourEnabled,
         bonjourServerUrl,
+        minimizeToTray,
         emergencyHotkey: Object.assign({}, emergencyHotkey)
       })
       appState.debugLogsEnabled = debugLogsEnabled
@@ -119,6 +121,7 @@
       iceServersValue = settings.iceServers.map((srv) => JSON.stringify(srv)).join('\n')
       bonjourEnabled = settings.bonjourEnabled === true
       bonjourServerUrl = settings.bonjourServerUrl || 'https://bonjour.p2p.kiwi'
+      minimizeToTray = settings.minimizeToTray === true
       if (settings.emergencyHotkey) emergencyHotkey = settings.emergencyHotkey
       await refreshMediaDevices()
     })()
@@ -212,6 +215,14 @@
             {/each}
           </select>
           <p class="label">{L.language_description()}</p>
+        </fieldset>
+        <fieldset class="fieldset">
+          <div class="tooltip tooltip-top" data-tip={L.minimize_to_tray_description()}>
+            <label class="label cursor-pointer justify-start gap-2">
+              <input bind:checked={minimizeToTray} class="checkbox" type="checkbox" id="minimize_to_tray" />
+              {L.minimize_to_tray()}
+            </label>
+          </div>
         </fieldset>
         {#if isMac}
           <h2 class="text-xl font-semibold mt-2">{L.remote_control()}</h2>
