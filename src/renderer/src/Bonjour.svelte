@@ -639,12 +639,13 @@
         throw new Error('contact has no encryption key yet; ask them to sign in again')
       }
       if (!(await acceptChangedDeviceKey(call.fromUserId, key, callerName))) return
+      const latest = bonjourIncoming.call?.callId === call.callId ? bonjourIncoming.call : call
       bonjourIncoming.call = null
       bonjourIncoming.callerName = ''
       bonjourIncoming.callerImage = null
       await window.KiwiApi.bonjour.acceptCall(call.callId)
-      registerCall(call.callId, call.fromUserId, key)
       if (room.isLive || (call.kind === 'join' && appState.isHosting)) {
+        registerCall(call.callId, call.fromUserId, key)
         await room.startBonjourCall({ callId: call.callId, peerId: call.fromUserId })
         flushPendingSignals()
         return
@@ -659,12 +660,13 @@
       appState.navigationEnabled = false
       sessionStarted = true
       appState.beginSession('bonjour', reset)
-      if (call.offer) {
+      registerCall(call.callId, call.fromUserId, key)
+      if (latest.offer) {
         await room.acceptBonjourCall({
           callId: call.callId,
           peerId: call.fromUserId,
-          offer: call.offer,
-          invite: call.invite,
+          offer: latest.offer,
+          invite: latest.invite,
         })
       } else {
         await room.requestBonjourJoin({ callId: call.callId, peerId: call.fromUserId })

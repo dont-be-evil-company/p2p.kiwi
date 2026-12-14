@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   compressJson,
   decompressJson,
@@ -11,6 +11,7 @@ import {
   getDataFromKiwiUrl,
   mayBeConnectionString,
   mediaTrackConstraints,
+  openAudioInput,
   cloneForIpc,
   ConnectionType,
   debounce,
@@ -437,6 +438,34 @@ describe('mediaTrackConstraints', () => {
 
   it('prefers the selected device id', () => {
     expect(mediaTrackConstraints('cam-1')).toEqual({ deviceId: { exact: 'cam-1' } })
+  })
+})
+
+describe('openAudioInput', () => {
+  const stream = { id: 'mic' } as MediaStream
+
+  it('opens the selected device', async () => {
+    const getUserMedia = vi.fn(async () => stream)
+    const opened = await openAudioInput('mic-1', getUserMedia)
+    expect(opened).toEqual({ stream, usedDefault: false })
+    expect(getUserMedia).toHaveBeenCalledWith({
+      video: false,
+      audio: { deviceId: { exact: 'mic-1' } },
+    })
+  })
+
+  it('falls back to the default device when the saved one cannot be opened', async () => {
+    const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+      if (constraints.audio !== true) {
+        const error = new Error('overconstrained')
+        error.name = 'OverconstrainedError'
+        throw error
+      }
+      return stream
+    })
+    const opened = await openAudioInput('missing', getUserMedia)
+    expect(opened).toEqual({ stream, usedDefault: true })
+    expect(getUserMedia).toHaveBeenLastCalledWith({ video: false, audio: true })
   })
 })
 

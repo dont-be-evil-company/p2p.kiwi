@@ -10,6 +10,7 @@ import {
   getUUIDv4,
   isUnusableIpv6IceCandidate,
   mediaTrackConstraints,
+  openAudioInput,
   cloneForIpc,
 } from '../Utils'
 import { getRTCPeerConnectionConfig } from '../Config'
@@ -292,6 +293,7 @@ export class Room {
   private bonjourCallIds = new Set<string>()
   private linkCallId = new Map<PeerLink, string>()
   private pendingBonjourIce = new Map<string, RTCIceCandidateInit[]>()
+  private pendingBonjourOffer = new Map<string, BonjourSignalPayload>()
   private pendingBonjourIceOut = new Map<string, RTCIceCandidateInit[]>()
   private bonjourLocalSdpSent = new Set<string>()
   private inboundRemoteSeq: SeqTracker = {}
@@ -835,10 +837,13 @@ export class Room {
     }
 
     try {
-      this.audioStream = await navigator.mediaDevices.getUserMedia({
-        video: false,
-        audio: mediaTrackConstraints(this.userSettings.microphoneDeviceId),
-      })
+      const opened = await openAudioInput(this.userSettings.microphoneDeviceId, (constraints) =>
+        navigator.mediaDevices.getUserMedia(constraints),
+      )
+      if (opened.usedDefault) {
+        debugLog.warn('room', 'selected microphone unavailable, using the default')
+      }
+      this.audioStream = opened.stream
       for (const track of this.audioStream.getAudioTracks()) {
         track.enabled = this.userSettings.isMicrophoneEnabledOnConnect
       }
@@ -987,6 +992,7 @@ export class Room {
 
   private forgetBonjourCall(callId: string): void {
     this.bonjourCallIds.delete(callId)
+    this.pendingBonjourOffer.delete(callId)
     this.pendingBonjourIce.delete(callId)
     this.pendingBonjourIceOut.delete(callId)
     this.bonjourLocalSdpSent.delete(callId)
@@ -1061,6 +1067,7 @@ export class Room {
     this.links.set(opts.callId, handshake)
     this.handshakeKey = opts.callId
     this.bindLinkCall(handshake, opts.callId)
+    await this.flushPendingBonjourOffer(opts.callId)
   }
 
   async acceptBonjourCall(opts: {
@@ -1069,6 +1076,7 @@ export class Room {
     offer: RTCSessionDescriptionInit
     invite?: InviteCrypto | null
   }): Promise<void> {
+    this.pendingBonjourOffer.delete(opts.callId)
     this.bonjourLocalSdpSent.delete(opts.callId)
     this.pendingBonjourIceOut.set(opts.callId, [])
     this.rememberBonjourCall(opts.callId)
@@ -1109,6 +1117,7 @@ export class Room {
 
   async applyBonjourSignal(callId: string, payload: BonjourSignalPayload): Promise<void> {
     if (payload.type === 'hangup') {
+      this.pendingBonjourOffer.delete(callId)
       if (!this.bonjourCallIds.has(callId) && !this.linkForBonjourCall(callId)) return
       await this.closeBonjourCall(callId)
       return
@@ -1119,7 +1128,11 @@ export class Room {
       return
     }
     if (payload.type === 'offer' && payload.sdp) {
-      if (!link) return
+      if (!link) {
+        // The caller sends this before accept has created the peer connection.
+        this.pendingBonjourOffer.set(callId, payload)
+        return
+      }
       if (link.pc.remoteDescription) return
       const offer = cloneBonjourPayload(payload).sdp
       if (!offer?.type || !offer.sdp) return
@@ -1163,6 +1176,13 @@ export class Room {
     const ended = this.sessionEndedReason
     await this.teardown(true)
     if (ended) this.sessionEndedReason = ended
+  }
+
+  private async flushPendingBonjourOffer(callId: string): Promise<void> {
+    const payload = this.pendingBonjourOffer.get(callId)
+    if (!payload) return
+    this.pendingBonjourOffer.delete(callId)
+    await this.applyBonjourSignal(callId, payload)
   }
 
   private async flushBonjourIce(callId: string, link: PeerLink): Promise<void> {
@@ -4156,6 +4176,7 @@ export class Room {
     this.bonjourCallIds.clear()
     this.linkCallId.clear()
     this.signalingKind = 'kiwi'
+    this.pendingBonjourOffer.clear()
     this.pendingBonjourIce.clear()
     this.pendingBonjourIceOut.clear()
     this.bonjourLocalSdpSent.clear()

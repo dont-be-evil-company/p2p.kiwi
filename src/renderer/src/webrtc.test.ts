@@ -233,6 +233,66 @@ describe('WebRTCSession', () => {
     if (iceAt >= 0) expect(answerAt).toBeLessThan(iceAt)
   })
 
+  it('answers a Bonjour offer that arrived before the joiner link existed', async () => {
+    const { WebRTCSession } = await import('./webrtc.svelte')
+    const session = new WebRTCSession()
+    const video = document.createElement('video') as HTMLVideoElement
+    await session.Setup(video)
+    const sent: Array<{ type: string }> = []
+    session.bindBonjour((_callId, payload) => sent.push(payload))
+    await session.applyBonjourSignal('call-9', {
+      type: 'offer',
+      sdp: { type: 'offer', sdp: 'v=0' },
+    })
+    expect(sent.some((item) => item.type === 'answer')).toBe(false)
+    await session.requestBonjourJoin({ callId: 'call-9', peerId: 'host-1' })
+    expect(sent.some((item) => item.type === 'answer')).toBe(true)
+  })
+
+  it('uses the default microphone when the selected device cannot be opened', async () => {
+    getSettings.mockResolvedValueOnce({
+      username: 'Kiwi',
+      foregroundColor: '#1a1a1a',
+      backgroundColor: '#ffffff',
+      language: 'en',
+      isMicrophoneEnabledOnConnect: true,
+      hardwareVideoAcceleration: true,
+      debugLogsEnabled: false,
+      e2eeEnabled: false,
+      mediaE2eeEnabled: false,
+      cameraDeviceId: '',
+      microphoneDeviceId: 'missing-mic',
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    })
+    const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+      if (constraints.audio !== true) {
+        const error = new Error('overconstrained')
+        error.name = 'OverconstrainedError'
+        throw error
+      }
+      return {
+        getAudioTracks: () => [
+          { enabled: true, stop: vi.fn(), id: 'audio', addEventListener: vi.fn() },
+        ],
+        getVideoTracks: () => [],
+        getTracks: () => [{ enabled: true, stop: vi.fn(), id: 'audio', addEventListener: vi.fn() }],
+      }
+    })
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        getDisplayMedia: vi.fn(),
+        getUserMedia,
+      },
+    })
+    const { WebRTCSession } = await import('./webrtc.svelte')
+    const session = new WebRTCSession()
+    const video = document.createElement('video') as HTMLVideoElement
+    const setup = await session.Setup(video)
+    expect(setup).toBe('ok')
+    expect(session.hasAudioInput).toBe(true)
+    expect(getUserMedia).toHaveBeenCalledTimes(2)
+  })
+
   it('acceptBonjourCall still answers after Setup wipes the peer connection', async () => {
     const { WebRTCSession } = await import('./webrtc.svelte')
     const session = new WebRTCSession()
