@@ -4,6 +4,7 @@ import { app, BrowserWindow, safeStorage, shell } from 'electron'
 import { loadOrCreateIdentity } from '../identityStore'
 import { DeviceTrust } from './deviceTrust'
 import { decodeDeviceKey, decryptEnvelope, encryptEnvelope } from './envelope'
+import { HeldSignals, openIncomingSignal } from './signalTrust'
 import { TrpcHttp } from './trpc'
 import type {
   BonjourContact,
@@ -86,6 +87,7 @@ export class BonjourClient {
   private loopback: { close: () => void } | null = null
   private deviceTrust = new DeviceTrust()
   private seenSignals = new Set<string>()
+  private heldSignals = new HeldSignals<PlainSignal>()
   presence: PresenceStatus = 'offline'
 
   attachWindow(win: BrowserWindow): void {
@@ -120,6 +122,12 @@ export class BonjourClient {
       this.deskSecret = await readDesk()
     }
     void this.ensureDesk()
+    if (!this.token) return
+    try {
+      await this.publishDeviceKey()
+    } catch (error) {
+      console.error('bonjour device key', error)
+    }
   }
 
   async handleAuthUrl(url: string): Promise<void> {
@@ -305,11 +313,15 @@ export class BonjourClient {
     return this.deviceTrust.holds(peerId, encoded)
   }
 
-  confirmDeviceKey(peerId: string, encoded: string): boolean {
-    if (!this.deviceTrust.holds(peerId, encoded)) return false
-    const ok = this.deviceTrust.confirm(peerId)
-    if (ok) this.savePins()
-    return ok
+  confirmDeviceKey(
+    peerId: string,
+    encoded: string,
+  ): Array<{ callId?: string; senderId?: string; signalType?: string; plain: PlainSignal }> | null {
+    const key = this.deviceTrust.pending(peerId)
+    if (!key || !this.deviceTrust.holds(peerId, encoded)) return null
+    if (!this.deviceTrust.confirm(peerId)) return null
+    this.savePins()
+    return this.heldSignals.take(peerId, key)
   }
 
   private noteDeviceKey(peerId: string, encoded: unknown, verified = false): void {
@@ -319,6 +331,7 @@ export class BonjourClient {
         ? 'pinned'
         : 'invalid'
       : this.deviceTrust.observe(peerId, encoded)
+    if (decision === 'held') this.heldSignals.drop(peerId)
     if (decision === 'pinned' || decision === 'held') this.savePins()
   }
 
@@ -548,18 +561,33 @@ export class BonjourClient {
     signalType: string,
     senderId: string,
   ): Promise<PlainSignal | null> {
+    const opened = await this.openSignal(ciphertext, callId, signalType, senderId)
+    return opened.status === 'trusted' ? opened.plain : null
+  }
+
+  private async openSignal(
+    ciphertext: string,
+    callId: string,
+    signalType: string,
+    senderId: string,
+  ) {
     const expected = decodeDeviceKey(this.deviceTrust.expected(senderId) ?? '')
-    if (!expected) return null
+    const pending = decodeDeviceKey(this.deviceTrust.pending(senderId) ?? '')
     const identity = await this.identityMaterial()
-    return decryptEnvelope({
-      recipientSecret: identity.secret,
-      recipientPublicKey: identity.publicKey,
-      expectedSenderPublicKey: expected,
-      callId,
-      signalType,
-      ciphertextB64: ciphertext,
-      seen: this.seenSignals,
-    }) as PlainSignal
+    return openIncomingSignal({
+      expected,
+      pending,
+      decrypt: (senderKey) =>
+        decryptEnvelope({
+          recipientSecret: identity.secret,
+          recipientPublicKey: identity.publicKey,
+          expectedSenderPublicKey: senderKey,
+          callId,
+          signalType,
+          ciphertextB64: ciphertext,
+          seen: this.seenSignals,
+        }) as PlainSignal,
+    })
   }
 
   private async signalCiphertext(payload: BonjourEvent): Promise<string> {
@@ -599,14 +627,28 @@ export class BonjourClient {
       const signalType = typeof payload.signalType === 'string' ? payload.signalType : ''
       const senderId = typeof payload.senderId === 'string' ? payload.senderId : ''
       try {
-        const plain = await this.decryptSignal(
+        const opened = await this.openSignal(
           await this.signalCiphertext(payload),
           callId,
           signalType,
           senderId,
         )
-        if (!plain) return
-        payload.plain = plain
+        if (opened.status === 'drop') return
+        if (opened.status === 'held') {
+          const key = this.deviceTrust.pending(senderId)
+          if (!key) return
+          const id = typeof payload.id === 'string' ? payload.id : `${callId}:${signalType}`
+          this.heldSignals.hold({
+            senderId,
+            key,
+            id,
+            callId,
+            signalType,
+            plain: opened.plain,
+          })
+          return
+        }
+        payload.plain = opened.plain
       } catch {
         return
       }

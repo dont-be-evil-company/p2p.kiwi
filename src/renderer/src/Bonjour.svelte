@@ -152,6 +152,34 @@
   const callIsReady = (callId?: string): boolean =>
     Boolean(callId && (callPeers.has(callId) || room.hasBonjourCall(callId)))
 
+  const receivePlainSignal = (event: {
+    callId?: string
+    senderId?: string
+    plain: BonjourSignalPayload
+  }): void => {
+    if (bonjourIncoming.call) {
+      bonjourIncoming.call = mergeIncomingCallSignal(bonjourIncoming.call, event)
+    }
+    if (event.plain.type === 'hangup') {
+      if (!event.callId || bonjourIncoming.call?.callId === event.callId) {
+        bonjourIncoming.call = null
+        bonjourIncoming.callerName = ''
+        bonjourIncoming.callerImage = null
+      }
+      if (event.callId && (callPeers.has(event.callId) || room.hasBonjourCall(event.callId))) {
+        closeCall(event.callId)
+      } else {
+        maybeResetAfterCallClosed()
+      }
+      return
+    }
+    if (!callIsReady(event.callId)) {
+      pendingSignals.push(event)
+      return
+    }
+    applyPlainSignal(event)
+  }
+
   const applyPlainSignal = (event: {
     callId?: string
     senderId?: string
@@ -409,31 +437,7 @@
         toast.show('error', L.bonjour_error())
       }
       if (event.type === 'signal' && event.plain) {
-        if (bonjourIncoming.call) {
-          bonjourIncoming.call = mergeIncomingCallSignal(bonjourIncoming.call, event)
-        }
-        if (event.plain.type === 'hangup') {
-          if (!event.callId || bonjourIncoming.call?.callId === event.callId) {
-            bonjourIncoming.call = null
-            bonjourIncoming.callerName = ''
-            bonjourIncoming.callerImage = null
-          }
-          if (event.callId && (callPeers.has(event.callId) || room.hasBonjourCall(event.callId))) {
-            closeCall(event.callId)
-          } else {
-            maybeResetAfterCallClosed()
-          }
-          return
-        }
-        if (!callIsReady(event.callId)) {
-          pendingSignals.push({
-            callId: event.callId,
-            senderId: event.senderId,
-            plain: event.plain,
-          })
-          return
-        }
-        applyPlainSignal({
+        receivePlainSignal({
           callId: event.callId,
           senderId: event.senderId,
           plain: event.plain,
@@ -556,9 +560,20 @@
   ): Promise<boolean> => {
     if (!(await window.KiwiApi.bonjour.deviceKeyHeld(peerId, publicKey))) return true
     if (!window.confirm(L.bonjour_device_key_changed({ username }))) return false
-    const ok = await window.KiwiApi.bonjour.confirmDeviceKey(peerId, publicKey)
-    if (!ok) toast.show('error', L.bonjour_error())
-    return ok
+    const released = await window.KiwiApi.bonjour.confirmDeviceKey(peerId, publicKey)
+    if (!released) {
+      toast.show('error', L.bonjour_error())
+      return false
+    }
+    peerKeys.set(peerId, publicKey)
+    for (const signal of released) {
+      receivePlainSignal({
+        callId: signal.callId,
+        senderId: signal.senderId,
+        plain: signal.plain,
+      })
+    }
+    return true
   }
 
   const onCall = async (contact: (typeof contacts)[0], kind: 'start' | 'join'): Promise<void> => {

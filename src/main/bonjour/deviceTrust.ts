@@ -58,6 +58,10 @@ export class DeviceTrust {
     return this.pins.get(peerId)?.publicKey ?? null
   }
 
+  pending(peerId: string): string | null {
+    return this.pins.get(peerId)?.pending ?? null
+  }
+
   /** True only for a key that is the current pin, never a held rotation. */
   allows(encoded: string): boolean {
     if (!decodeDeviceKey(encoded)) return false

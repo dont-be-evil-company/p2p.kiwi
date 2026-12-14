@@ -253,7 +253,20 @@ type KiwiApi = {
     rejectCall: (callId: string) => Promise<unknown>
     hangup: (callId: string) => Promise<unknown>
     deviceKeyHeld: (peerId: string, publicKey: string) => Promise<boolean>
-    confirmDeviceKey: (peerId: string, publicKey: string) => Promise<boolean>
+    confirmDeviceKey: (
+      peerId: string,
+      publicKey: string,
+    ) => Promise<Array<{
+      callId?: string
+      senderId?: string
+      signalType?: string
+      plain: {
+        type: 'offer' | 'answer' | 'ice' | 'mls-invite' | 'hangup'
+        sdp?: RTCSessionDescriptionInit
+        candidate?: RTCIceCandidateInit
+        invite?: { roomId: string; bootstrapSecret: string; coordinatorPublicKey: string } | null
+      }
+    }> | null>
     signal: (
       callId: string,
       type: string,
