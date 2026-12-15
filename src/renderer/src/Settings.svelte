@@ -81,7 +81,8 @@
         bonjourEnabled,
         bonjourServerUrl,
         minimizeToTray,
-        emergencyHotkey: Object.assign({}, emergencyHotkey)
+        emergencyHotkey: Object.assign({}, emergencyHotkey),
+        sessionDockEdge: (await window.KiwiApi.getSettings()).sessionDockEdge,
       })
       appState.debugLogsEnabled = debugLogsEnabled
       appState.bonjourEnabled = bonjourEnabled

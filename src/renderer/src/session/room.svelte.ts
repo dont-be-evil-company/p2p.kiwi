@@ -25,6 +25,7 @@ import {
   truncateChatText,
 } from './constants'
 import type { ControlMessage, HelloCrypto, RosterPeer } from './controlProtocol'
+import { avatarImageUrl } from './avatarImage'
 import {
   PROTOCOL_VERSION,
   domainForControl,
@@ -199,6 +200,7 @@ export class Room {
   localVoteCast = $state<boolean | null>(null)
   voteRejectedKind = $state<VoteKind | null>(null)
   chatMessages = $state<CallChatMessage[]>([])
+  cameraPreviews = $state<Array<{ peerId: string; stream: MediaStream }>>([])
   e2eeActive = $state(false)
   mediaE2eeActive = $state(false)
   e2eeRequired = $state(false)
@@ -266,8 +268,10 @@ export class Room {
   private auths = new Map<string, PeerAuth>()
   private helloProfiles = new Map<
     string,
-    { username: string; foregroundColor: string; backgroundColor: string }
+    { username: string; foregroundColor: string; backgroundColor: string; image?: string }
   >()
+  private localBonjourUserId: string | null = null
+  private bonjourImages = new Map<string, string>()
   private queuedHelloAuth = new Map<string, Extract<ControlMessage, { t: 'hello-auth' }>[]>()
   private usedProofs = new Set<string>()
   private deviceKeys = new Map<string, Uint8Array>()
@@ -819,6 +823,7 @@ export class Room {
     this.remoteControlCaps = (await window.KiwiApi.remoteControl?.getCapabilities?.()) ?? null
     this.remoteVideo = v
     this.localPeerId = getUUIDv4()
+    await this.loadBonjourAvatars()
     this.microphoneActive = this.userSettings.isMicrophoneEnabledOnConnect
     this.recordRemoteScreen = this.userSettings.recordRemoteScreen === true
     this.sessionEndedReason = null
@@ -1929,6 +1934,7 @@ export class Room {
   }
 
   private sendHello(link: PeerLink): void {
+    const image = this.imageForSessionPeer(this.localPeerId)
     link.sendControl({
       t: 'hello',
       v: PROTOCOL_VERSION,
@@ -1936,6 +1942,7 @@ export class Room {
       username: this.username,
       foregroundColor: this.foregroundColor,
       backgroundColor: this.backgroundColor,
+      ...(image ? { image } : {}),
       crypto: this.helloCrypto(link),
     })
   }
@@ -2445,13 +2452,17 @@ export class Room {
     link.flushNegotiation()
     const profile = this.helloProfiles.get(link.pendingId)
     if (profile) {
-      this.upsertPeer({
-        id: bound.peerId,
-        username: profile.username,
-        foregroundColor: profile.foregroundColor,
-        backgroundColor: profile.backgroundColor,
-      })
+      this.upsertPeer(
+        this.withAvatar({
+          id: bound.peerId,
+          username: profile.username,
+          foregroundColor: profile.foregroundColor,
+          backgroundColor: profile.backgroundColor,
+          ...(profile.image ? { image: profile.image } : {}),
+        }),
+      )
     }
+    this.applyBonjourAvatars()
     this.refreshLinkPhases()
     appState.isCoordinator = this.isCoordinator
     this.markLive(link)
@@ -2635,10 +2646,12 @@ export class Room {
       this.rejectLink(link)
       return
     }
+    const image = avatarImageUrl(msg.image)
     this.helloProfiles.set(link.pendingId, {
       username: msg.username,
       foregroundColor: msg.foregroundColor,
       backgroundColor: msg.backgroundColor,
+      ...(image ? { image } : {}),
     })
     if (claim.prove) await this.sendHelloAuth(link)
     const queued = this.queuedHelloAuth.get(link.pendingId) ?? []
@@ -2671,7 +2684,7 @@ export class Room {
     } else if (bound !== this.coordinatorId) {
       return
     }
-    this.peers = uniquePeersById(msg.peers)
+    this.peers = uniquePeersById(msg.peers).map((peer) => this.withAvatar(peer))
     appState.isCoordinator = this.isCoordinator
     const handshake = this.handshakeLink()
     const handshakePending = Boolean(handshake && !handshake.remotePeerId)
@@ -3514,13 +3527,75 @@ export class Room {
   }
 
   private syncLocalPeer(): void {
-    this.upsertPeer({
-      id: this.localPeerId,
-      username: this.username,
-      foregroundColor: this.foregroundColor,
-      backgroundColor: this.backgroundColor,
-    })
+    this.upsertPeer(
+      this.withAvatar({
+        id: this.localPeerId,
+        username: this.username,
+        foregroundColor: this.foregroundColor,
+        backgroundColor: this.backgroundColor,
+      }),
+    )
     this.syncCallOverlay()
+  }
+
+  private async loadBonjourAvatars(): Promise<void> {
+    this.bonjourImages.clear()
+    this.localBonjourUserId = null
+    const api = window.KiwiApi.bonjour
+    if (!api?.me || !api.contacts) return
+    try {
+      const me = await api.me()
+      if (me && typeof me === 'object' && 'userId' in me && typeof me.userId === 'string') {
+        this.localBonjourUserId = me.userId
+        const image = avatarImageUrl('image' in me ? me.image : undefined)
+        if (image) this.bonjourImages.set(me.userId, image)
+      }
+      const contacts = await api.contacts()
+      if (!Array.isArray(contacts)) return
+      for (const contact of contacts) {
+        const image = avatarImageUrl(contact?.image)
+        if (contact?.userId && image) this.bonjourImages.set(contact.userId, image)
+      }
+    } catch {
+      return
+    }
+    this.applyBonjourAvatars()
+  }
+
+  private bonjourUserIdForPeer(peerId: string): string | undefined {
+    for (const link of this.links.values()) {
+      if (link.remotePeerId === peerId && link.expectedPeerId) return link.expectedPeerId
+    }
+    return undefined
+  }
+
+  private imageForSessionPeer(peerId: string): string | undefined {
+    const bonjourUserId =
+      peerId === this.localPeerId ? this.localBonjourUserId : this.bonjourUserIdForPeer(peerId)
+    if (!bonjourUserId) return undefined
+    return this.bonjourImages.get(bonjourUserId)
+  }
+
+  private withAvatar(peer: RosterPeer): RosterPeer {
+    const image = avatarImageUrl(peer.image) ?? this.imageForSessionPeer(peer.id)
+    if (!image) {
+      if (!peer.image) return peer
+      const rest = { ...peer }
+      delete rest.image
+      return rest
+    }
+    if (peer.image === image) return peer
+    return { ...peer, image }
+  }
+
+  private applyBonjourAvatars(): void {
+    let changed = false
+    const next = this.peers.map((peer) => {
+      const updated = this.withAvatar(peer)
+      if (updated !== peer) changed = true
+      return updated
+    })
+    if (changed) this.peers = next
   }
 
   private allPeerIds(): string[] {
@@ -3546,12 +3621,12 @@ export class Room {
       ? this.peers
       : [
           ...this.peers,
-          {
+          this.withAvatar({
             id: this.localPeerId,
             username: this.username,
             foregroundColor: this.foregroundColor,
             backgroundColor: this.backgroundColor,
-          },
+          }),
         ]
     this.peers = uniquePeersById(withLocal)
     this.broadcast({
@@ -4123,6 +4198,7 @@ export class Room {
     this.remoteVideoByStreamId.clear()
     this.remoteCameraStreams.clear()
     this.remoteCameraState.clear()
+    this.cameraPreviews = []
     this.overlayOpen = false
     this.loopback.close()
     window.KiwiApi.toggleCallOverlay?.(false)
@@ -4334,6 +4410,7 @@ export class Room {
   }
 
   private syncCallOverlay(): void {
+    this.cameraPreviews = this.cameraSources()
     if (!this.overlayOpen) return
     window.KiwiApi.sendCallPeers?.(cloneForIpc(this.callPeerInfos()))
     window.KiwiApi.sendCallChat?.(cloneForIpc(this.chatMessages))

@@ -116,9 +116,11 @@
   <input id="bonjour-drawer" type="checkbox" onchange={(evt)=>{
     appState.bonjourVisible = (evt.target as HTMLInputElement).checked
     }} class="drawer-toggle" checked={appState.bonjourVisible ? true : false} />
-  <div class="drawer-content">
+  <div class="drawer-content" class:is-session={presenting}>
     <UpdateBanner />
-    <Navigation />
+    {#if !presenting}
+      <Navigation />
+    {/if}
     <Toast />
     <div class={presenting ? 'hidden' : ''}>
       {#if appState.activeView === 'join'}
@@ -134,10 +136,21 @@
       {/if}
     </div>
     {#if presenting}
-      <div class="container mx-auto p-5">
-        <h1 class="text-3xl font-bold mb-4">{stageTitle}</h1>
-        <SessionStage {room} {showInvite} onReset={() => appState.resetSession()} />
-      </div>
+      <SessionStage {room} {showInvite} title={stageTitle} onReset={() => appState.resetSession()}>
+        {#snippet barEnd()}
+          {#if appState.bonjourEnabled}
+            <button
+              type="button"
+              class="dock-btn {appState.bonjourVisible ? 'is-on' : ''}"
+              aria-label={L.bonjour()}
+              title={L.bonjour()}
+              onclick={() => (appState.bonjourVisible = !appState.bonjourVisible)}
+            >
+              <i class="fa-solid fa-address-book"></i>
+            </button>
+          {/if}
+        {/snippet}
+      </SessionStage>
     {/if}
   </div>
   <div class="drawer-side">

@@ -141,6 +141,7 @@ const KiwiApi = {
       key: 'Escape'
     }
     minimizeToTray?: boolean
+    sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
   }> => {
     return await ipcRenderer.invoke('getSettings')
   },
@@ -168,6 +169,7 @@ const KiwiApi = {
       key: 'Escape'
     }
     minimizeToTray?: boolean
+    sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
   }): Promise<void> => {
     ipcRenderer.invoke('updateSettings', settings)
   },

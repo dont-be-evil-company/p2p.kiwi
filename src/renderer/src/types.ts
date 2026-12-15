@@ -31,6 +31,7 @@ export type SettingsData = {
   bonjourEnabled?: boolean
   bonjourServerUrl?: string
   minimizeToTray?: boolean
+  sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
   emergencyHotkey?: {
     ctrl: boolean
     alt: boolean

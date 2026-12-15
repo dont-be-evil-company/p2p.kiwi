@@ -503,6 +503,42 @@ type RootTranslation = {
 	 */
 	chat_placeholder: string
 	/**
+	 * C​o​n​t​r​o​l​s​ ​p​o​s​i​t​i​o​n
+	 */
+	dock_edge: string
+	/**
+	 * T​o​p
+	 */
+	dock_edge_top: string
+	/**
+	 * B​o​t​t​o​m
+	 */
+	dock_edge_bottom: string
+	/**
+	 * L​e​f​t
+	 */
+	dock_edge_left: string
+	/**
+	 * R​i​g​h​t
+	 */
+	dock_edge_right: string
+	/**
+	 * M​o​v​e​ ​t​h​e​ ​p​i​c​t​u​r​e
+	 */
+	drag_picture: string
+	/**
+	 * E​n​a​b​l​e​ ​d​r​a​g
+	 */
+	drag_enable: string
+	/**
+	 * D​i​s​a​b​l​e​ ​d​r​a​g
+	 */
+	drag_disable: string
+	/**
+	 * R​e​s​e​t​ ​p​o​s​i​t​i​o​n
+	 */
+	reset_position: string
+	/**
 	 * S​e​n​d
 	 */
 	send: string
@@ -1396,6 +1432,42 @@ export type TranslationFunctions = {
 	 * Message
 	 */
 	chat_placeholder: () => LocalizedString
+	/**
+	 * Controls position
+	 */
+	dock_edge: () => LocalizedString
+	/**
+	 * Top
+	 */
+	dock_edge_top: () => LocalizedString
+	/**
+	 * Bottom
+	 */
+	dock_edge_bottom: () => LocalizedString
+	/**
+	 * Left
+	 */
+	dock_edge_left: () => LocalizedString
+	/**
+	 * Right
+	 */
+	dock_edge_right: () => LocalizedString
+	/**
+	 * Move the picture
+	 */
+	drag_picture: () => LocalizedString
+	/**
+	 * Enable drag
+	 */
+	drag_enable: () => LocalizedString
+	/**
+	 * Disable drag
+	 */
+	drag_disable: () => LocalizedString
+	/**
+	 * Reset position
+	 */
+	reset_position: () => LocalizedString
 	/**
 	 * Send
 	 */

@@ -27,6 +27,7 @@ export type SettingsData = {
   bonjourServerUrl: string
   emergencyHotkey: EmergencyHotkey
   minimizeToTray: boolean
+  sessionDockEdge: 'top' | 'bottom' | 'left' | 'right'
 }
 
 type Settings = {
@@ -68,6 +69,7 @@ export const defaultSettings: SettingsData = {
   bonjourServerUrl: 'https://bonjour.p2p.kiwi',
   emergencyHotkey: DEFAULT_EMERGENCY_HOTKEY,
   minimizeToTray: false,
+  sessionDockEdge: 'bottom',
 }
 
 export const settingsKeeper = async (): Promise<Settings> => {

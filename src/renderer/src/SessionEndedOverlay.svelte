@@ -20,26 +20,12 @@
 </script>
 
 {#if reason}
-  <div class="session-ended-overlay">
-    <div class="card bg-base-100 shadow-xl max-w-md w-full mx-4">
-      <div class="card-body items-center text-center">
-        <h2 class="card-title">{title}</h2>
-        <div class="card-actions mt-2">
-          <button class="btn btn-primary" onclick={onDismiss}>{L.dismiss()}</button>
-        </div>
+  <div class="session-ended">
+    <div class="session-card session-ended-card">
+      <h2>{title}</h2>
+      <div class="session-dialog-actions">
+        <button type="button" class="session-btn session-btn-accent" onclick={onDismiss}>{L.dismiss()}</button>
       </div>
     </div>
   </div>
 {/if}
-
-<style>
-  .session-ended-overlay {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 20;
-    background: rgb(0 0 0 / 40%);
-  }
-</style>

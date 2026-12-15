@@ -160,72 +160,61 @@
   })
 </script>
 
-<div class="h-screen flex flex-col bg-base-200 text-base-content">
-  <header class="drag flex items-center justify-between px-3 py-2 bg-base-300">
-    <span class="font-semibold text-sm">{L.chat()}</span>
-    <div class="no-drag flex gap-1">
+<div class="call-window">
+  <header class="call-header">
+    <h1>{L.chat()}</h1>
+    <div class="call-header-actions">
       <button
-        class="btn btn-ghost btn-sm"
+        type="button"
+        class="dock-btn {cameraOn ? 'is-on' : ''}"
         title={cameraOn ? L.camera_on() : L.camera_off()}
+        aria-label={cameraOn ? L.camera_on() : L.camera_off()}
         onclick={() => window.CallApi.toggleCamera()}
       >
         <i class="fa-solid {cameraOn ? 'fa-video' : 'fa-video-slash'}"></i>
       </button>
-      <button class="btn btn-ghost btn-sm" title={L.leave()} onclick={() => window.close()}>
+      <button type="button" class="dock-btn" title={L.leave()} aria-label={L.leave()} onclick={() => window.close()}>
         <i class="fa-solid fa-xmark"></i>
       </button>
     </div>
   </header>
 
-  <section class="grid grid-cols-2 gap-2 p-3">
+  <section class="call-grid">
     {#each peers as peer (peer.id)}
-      <div class="rounded-box bg-base-100 p-2 flex flex-col items-center gap-1">
+      <div class="call-tile">
         {#if streams[peer.id]}
-          <video class="w-full aspect-video rounded-box object-cover bg-black" autoplay playsinline muted use:attachStream={streams[peer.id]}></video>
+          <video autoplay playsinline muted use:attachStream={streams[peer.id]}></video>
         {:else}
-          <div
-            class="w-full aspect-video rounded-box flex items-center justify-center text-xl font-bold"
-            style="background: {peer.backgroundColor}; color: {peer.foregroundColor}"
-          >
+          <div class="call-avatar" style="background: {peer.backgroundColor}; color: {peer.foregroundColor}">
             {initial(peer.name)}
           </div>
         {/if}
-        <span class="text-xs truncate w-full text-center">
+        <span class="call-name">
           {peer.name}{peer.isLocal ? ` (${L.you()})` : ''}
         </span>
       </div>
     {/each}
   </section>
 
-  <div use:autoscroll class="flex-1 overflow-y-auto px-3 pb-2 space-y-2">
+  <div use:autoscroll class="call-thread">
     {#each messages as message (message.id)}
-      <!-- chat-end is for messages from other peers, chat-start is for messages from the local peer -->
-      <div class="chat {message.from === localPeer?.id ? 'chat-start' : 'chat-end'}">
-        <div class="chat-header">
-          {message.name}
-          <time class="text-xs opacity-50">{formatTime(message.at)}</time>
+      <div class="call-message {message.from === localPeer?.id ? 'is-local' : ''}">
+        <div class="call-message-meta">
+          <span>{message.name}</span>
+          <time>{formatTime(message.at)}</time>
         </div>
-        <div class="chat-bubble">{message.text}</div>
+        <p>{message.text}</p>
       </div>
     {/each}
   </div>
 
-  <form class="no-drag p-3 pt-0 flex gap-2" onsubmit={onSubmit}>
+  <form class="call-compose" onsubmit={onSubmit}>
     <input
-      class="input input-bordered input-sm flex-1"
+      class="session-input"
       bind:value={draft}
       placeholder={L.chat_placeholder()}
       maxlength="2000"
     />
-    <button class="btn btn-primary btn-sm" type="submit">{L.send()}</button>
+    <button class="session-btn session-btn-accent" type="submit">{L.send()}</button>
   </form>
 </div>
-
-<style>
-  .drag {
-    -webkit-app-region: drag;
-  }
-  .no-drag {
-    -webkit-app-region: no-drag;
-  }
-</style>

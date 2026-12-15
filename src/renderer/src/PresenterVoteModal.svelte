@@ -36,27 +36,27 @@
 </script>
 
 {#if showVote && vote}
-  <dialog class="modal modal-open">
-    <div class="modal-box">
-      <h3 class="font-bold text-lg">
+  <dialog class="modal modal-open session-dialog">
+    <div class="session-card session-dialog-card">
+      <h3>
         {isKick
           ? L.vote_remove({ name: candidate?.username ?? '' })
           : isRecord
             ? L.recording_vote_request({ name: candidate?.username ?? '' })
             : L.vote_in_progress({ name: candidate?.username ?? '' })}
       </h3>
-      <div class="modal-action">
-        <button class="btn btn-error" onclick={() => room.castLocalVote(false)}>{L.deny()}</button>
-        <button class="btn btn-success" onclick={() => room.castLocalVote(true)}>{L.approve()}</button>
+      <div class="session-dialog-actions">
+        <button type="button" class="session-btn" onclick={() => room.castLocalVote(false)}>{L.deny()}</button>
+        <button type="button" class="session-btn session-btn-accent" onclick={() => room.castLocalVote(true)}>{L.approve()}</button>
       </div>
     </div>
   </dialog>
 {/if}
 
 {#if showTargetNotice}
-  <dialog class="modal modal-open">
-    <div class="modal-box">
-      <h3 class="font-bold text-lg">{L.vote_removing_you()}</h3>
+  <dialog class="modal modal-open session-dialog">
+    <div class="session-card session-dialog-card">
+      <h3>{L.vote_removing_you()}</h3>
     </div>
   </dialog>
 {/if}

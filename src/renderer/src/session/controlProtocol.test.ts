@@ -21,6 +21,34 @@ describe('controlProtocol', () => {
     expect(parsed).toEqual(msg)
   })
 
+  it('keeps a bonjour avatar on hello and drops a non-string one', () => {
+    const withImage = parseControlMessage(
+      JSON.stringify({
+        t: 'hello',
+        v: PROTOCOL_VERSION,
+        peerId: 'a',
+        username: 'Kiwi',
+        foregroundColor: '#1a1a1a',
+        backgroundColor: '#fff',
+        image: 'https://cdn.example/a.png',
+      }),
+    )
+    expect(withImage && 'image' in withImage && withImage.image).toBe('https://cdn.example/a.png')
+    expect(
+      parseControlMessage(
+        JSON.stringify({
+          t: 'hello',
+          v: PROTOCOL_VERSION,
+          peerId: 'a',
+          username: 'Kiwi',
+          foregroundColor: '#1a1a1a',
+          backgroundColor: '#fff',
+          image: 12,
+        }),
+      ),
+    ).toBeNull()
+  })
+
   it('rejects unknown types and invalid payloads', () => {
     expect(parseControlMessage('{"t":"nope","v":1}')).toBeNull()
     expect(parseControlMessage('not-json')).toBeNull()

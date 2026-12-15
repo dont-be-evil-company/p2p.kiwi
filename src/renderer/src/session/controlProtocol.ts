@@ -38,6 +38,8 @@ export type RosterPeer = {
   username: string
   foregroundColor: string
   backgroundColor: string
+  /** Bonjour profile picture. Absent when that person has none. */
+  image?: string
 }
 
 type Envelope = {
@@ -65,6 +67,7 @@ export type HelloMessage = Envelope & {
   username: string
   foregroundColor: string
   backgroundColor: string
+  image?: string
   crypto?: HelloCrypto
 }
 
@@ -232,13 +235,17 @@ const isSdp = (value: unknown): value is RTCSessionDescriptionInit => {
   return value.type === 'offer' || value.type === 'answer' || value.type === 'pranswer'
 }
 
+const isOptionalImage = (value: unknown): boolean =>
+  value === undefined || value === null || isString(value)
+
 const isRosterPeer = (value: unknown): value is RosterPeer => {
   if (!isRecord(value)) return false
   return (
     isString(value.id) &&
     isString(value.username) &&
     isString(value.foregroundColor) &&
-    isString(value.backgroundColor)
+    isString(value.backgroundColor) &&
+    isOptionalImage(value.image)
   )
 }
 
@@ -278,6 +285,7 @@ export const isControlMessage = (value: unknown): value is ControlMessage => {
         isString(value.username) &&
         isString(value.foregroundColor) &&
         isString(value.backgroundColor) &&
+        isOptionalImage(value.image) &&
         (value.crypto === undefined || isHelloCrypto(value.crypto))
       )
     case 'hello-auth':

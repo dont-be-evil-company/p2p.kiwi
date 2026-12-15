@@ -158,6 +158,7 @@ type KiwiApi = {
     bonjourServerUrl?: string
     emergencyHotkey?: EmergencyHotkey
     minimizeToTray?: boolean
+    sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
   }) => Promise<void>
   getSettings: () => Promise<{
     username: string
@@ -177,6 +178,7 @@ type KiwiApi = {
     bonjourServerUrl?: string
     emergencyHotkey?: EmergencyHotkey
     minimizeToTray?: boolean
+    sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
   }>
   setTrayStatus: (status: TrayStatus) => void
   onTrayAction: (

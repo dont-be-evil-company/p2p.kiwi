@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte'
+  import { onDestroy, onMount, type Snippet } from 'svelte'
   import { L } from './translations'
   import { appState } from './appState.svelte'
   import { toast } from './toastState.svelte'
@@ -7,7 +7,6 @@
     ConnectionType,
     getDataFromKiwiUrl,
     getUUIDv4,
-    makeVideoDraggable,
     mayBeConnectionString
   } from './Utils'
   import AudioVisualizer from './AudioVisualizer.svelte'
@@ -18,6 +17,7 @@
   import MacSidecarPermissions from './MacSidecarPermissions.svelte'
   import { connectThrownText } from './session/connectionFailureText'
   import { pointInVideoContent } from './session/videoContentPoint'
+  import { avatarImageUrl } from './session/avatarImage'
   import brokenVideoUrl from '../../assets/broken-video.svg?url'
   import { syncScopedNotifications } from './osNotify'
 
@@ -25,11 +25,15 @@
     room,
     remoteScreen = $bindable(),
     showInvite = false,
+    title = '',
+    barEnd,
     onReset
   }: {
     room: Room
     remoteScreen?: HTMLVideoElement
     showInvite?: boolean
+    title?: string
+    barEnd?: Snippet
     onReset: () => void
   } = $props()
 
@@ -42,14 +46,55 @@
   let backgroundColor = $state('#ffffff')
   let inviteInFlight = false
   let inviteFormIsVisible = $state(false)
+  let stageFullscreen = $state(false)
+  let pointerNearEdge = $state(true)
+  let openPeerId = $state<string | null>(null)
+  let encryptionOpen = $state(false)
+  let chatOpen = $state(false)
+  let brokenAvatars = $state<string[]>([])
+  let chatDraft = $state('')
+  let chatThread = $state<HTMLDivElement | undefined>()
+  let dragEnabled = $state(true)
+  let dragging = $state(false)
+  let dockMenuOpen = $state(false)
+  let dragMenuOpen = $state(false)
+  let dockEdge = $state<'top' | 'bottom' | 'left' | 'right'>('bottom')
+  let dragStartX = 0
+  let dragStartY = 0
+  let dragOriginX = 0
+  let dragOriginY = 0
 
   const showVideo = $derived(!room.isPresenter || Boolean(room.sessionEndedReason))
-  const videoClass = $derived(room.sessionEndedReason ? 'video video-ended' : 'video')
   const showBrokenVideo = $derived(
     !room.isPresenter && (room.remoteDisplayActive === false || !room.remoteScreenActive),
   )
   const localGrant = $derived(room.localRemoteGrant)
   const controlling = $derived(Boolean(localGrant && (localGrant.mouse || localGrant.keyboard)))
+  const chromeHeld = $derived(
+    Boolean(openPeerId) ||
+      inviteFormIsVisible ||
+      encryptionOpen ||
+      room.remoteControlRequests.length > 0,
+  )
+  const chromeQuiet = $derived(stageFullscreen && !pointerNearEdge && !chromeHeld)
+  const showPresenterLeft = $derived(
+    room.presenterGone && !room.isPresenter && !room.sessionEndedReason,
+  )
+  const showControlWarning = $derived(
+    Boolean(room.isPresenter && room.remoteControlCaps && !room.remoteControlCaps.emergencyHotkey),
+  )
+  const showRecord = $derived(
+    room.isPresenter
+      ? room.displayStreamActive || room.screenRecording
+      : Boolean(room.recordRemoteScreen && (room.remoteScreenActive || room.screenRecording)),
+  )
+  const controllerStatus = $derived.by(() => {
+    const state = room.activeRemoteController
+    if (!room.isPresenter || !state) return null
+    const name =
+      room.peers.find((peer) => peer.id === state.peerId)?.username ?? state.peerId.slice(0, 8)
+    return { name, mouse: state.mouse, keyboard: state.keyboard }
+  })
 
   let pendingMove = $state<{ x: number; y: number } | null>(null)
   let moveFrame = 0
@@ -262,8 +307,12 @@
         console.error(error)
       })
     }
+    let fullscreenWas = false
     const syncCapture = (): void => {
       const fullscreen = videoIsFullscreen()
+      if (fullscreen && !fullscreenWas) pointerNearEdge = true
+      fullscreenWas = fullscreen
+      stageFullscreen = fullscreen
       if (fullscreen) captureFocus = true
       const capturing = keyboardGrant && (fullscreen || captureFocus) && !fieldIsFocused()
       void window.KiwiApi.remoteControl.setLocalCapture(capturing)
@@ -306,10 +355,7 @@
   })
 
   $effect(() => {
-    if (remoteScreen) {
-      room.setRemoteVideo(remoteScreen)
-      makeVideoDraggable(remoteScreen)
-    }
+    if (remoteScreen) room.setRemoteVideo(remoteScreen)
   })
 
   $effect(() => {
@@ -346,7 +392,57 @@
     username = settings.username
     foregroundColor = settings.foregroundColor
     backgroundColor = settings.backgroundColor
+    const edge = settings.sessionDockEdge
+    if (edge === 'top' || edge === 'bottom' || edge === 'left' || edge === 'right') dockEdge = edge
   })
+
+  $effect(() => {
+    const closePops = (event: PointerEvent): void => {
+      const target = event.target
+      if (target instanceof Element && target.closest('[data-session-pop]')) return
+      openPeerId = null
+      encryptionOpen = false
+      inviteFormIsVisible = false
+      dockMenuOpen = false
+      dragMenuOpen = false
+    }
+    window.addEventListener('pointerdown', closePops)
+    return () => window.removeEventListener('pointerdown', closePops)
+  })
+
+  const peerInitial = (name: string): string => {
+    const trimmed = name.trim()
+    return trimmed ? trimmed[0].toUpperCase() : '?'
+  }
+
+  const markAvatarBroken = (src: string): void => {
+    if (!brokenAvatars.includes(src)) brokenAvatars = [...brokenAvatars, src]
+  }
+
+  const peerHasControl = (peerId: string): boolean =>
+    Boolean(room.remoteControl[peerId]?.mouse || room.remoteControl[peerId]?.keyboard) ||
+    (peerId === room.localPeerId && controlling)
+
+  const setPeerControl = (peerId: string, next: { mouse: boolean; keyboard: boolean }): void => {
+    if (next.mouse || next.keyboard) void room.grantRemoteControl(peerId, next)
+    else void room.revokeRemoteControl(peerId, 'host')
+  }
+
+  const onStagePointerMove = (event: PointerEvent): void => {
+    if (!stageFullscreen || !videoStage) {
+      pointerNearEdge = true
+      return
+    }
+    const rect = videoStage.getBoundingClientRect()
+    const y = event.clientY - rect.top
+    const x = event.clientX - rect.left
+    pointerNearEdge =
+      y < 88 || y > rect.height - 150 || x < 88 || x > rect.width - 88
+  }
+
+  const onStagePointerLeave = (): void => {
+    if (stageFullscreen) pointerNearEdge = false
+  }
 
   const onMicrophoneToggle = (): void => {
     room.ToggleMicrophone()
@@ -354,12 +450,118 @@
 
   const onCameraToggle = async (): Promise<void> => {
     await room.ToggleCamera()
-    void window.KiwiApi.toggleCallOverlay(true)
   }
 
   const onChatClick = (): void => {
-    void window.KiwiApi.toggleCallOverlay(true)
+    chatOpen = !chatOpen
   }
+
+  const sendChatMessage = (): void => {
+    const text = chatDraft.trim()
+    if (!text) return
+    room.sendChat(text)
+    chatDraft = ''
+  }
+
+  const onChatSubmit = (event: SubmitEvent): void => {
+    event.preventDefault()
+    sendChatMessage()
+  }
+
+  const formatChatTime = (at: number): string =>
+    new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+  const attachCamera = (
+    node: HTMLVideoElement,
+    stream: MediaStream,
+  ): { update: (next: MediaStream) => void; destroy: () => void } => {
+    node.srcObject = stream
+    void node.play?.().catch(() => undefined)
+    return {
+      update(next: MediaStream) {
+        node.srcObject = next
+        void node.play?.().catch(() => undefined)
+      },
+      destroy() {
+        node.srcObject = null
+      },
+    }
+  }
+
+  const cameraPlace = $derived(
+    dockEdge === 'right' ? 'place-top-left' : dockEdge === 'top' ? 'place-bottom-right' : 'place-top-right',
+  )
+
+  const dockEdges = ['top', 'bottom', 'left', 'right'] as const
+
+  const dockEdgeLabel = (edge: 'top' | 'bottom' | 'left' | 'right'): string => {
+    if (edge === 'top') return L.dock_edge_top()
+    if (edge === 'bottom') return L.dock_edge_bottom()
+    if (edge === 'left') return L.dock_edge_left()
+    return L.dock_edge_right()
+  }
+
+  const saveDockEdge = async (edge: 'top' | 'bottom' | 'left' | 'right'): Promise<void> => {
+    dockEdge = edge
+    dockMenuOpen = false
+    const settings = await window.KiwiApi.getSettings()
+    await window.KiwiApi.updateSettings({ ...settings, sessionDockEdge: edge })
+  }
+
+  const onVideoMouseDown = (event: MouseEvent): void => {
+    if (!dragEnabled || controlling || !remoteScreen || event.button !== 0) return
+    dragging = true
+    dragStartX = event.clientX
+    dragStartY = event.clientY
+    const transform = getComputedStyle(remoteScreen).transform
+    if (transform !== 'none') {
+      const values = transform.split('(')[1]?.split(')')[0]?.split(',') ?? []
+      dragOriginX = Number.parseFloat(values[4] ?? '0') || 0
+      dragOriginY = Number.parseFloat(values[5] ?? '0') || 0
+    } else {
+      dragOriginX = 0
+      dragOriginY = 0
+    }
+    remoteScreen.style.cursor = 'grabbing'
+  }
+
+  const resetVideoPosition = (): void => {
+    dragging = false
+    dragMenuOpen = false
+    if (!remoteScreen) return
+    remoteScreen.style.transform = ''
+  }
+
+  $effect(() => {
+    const move = (event: MouseEvent): void => {
+      if (!dragging || !remoteScreen) return
+      const x = dragOriginX + (event.clientX - dragStartX)
+      const y = dragOriginY + (event.clientY - dragStartY)
+      remoteScreen.style.transform = `translate(${x}px, ${y}px)`
+    }
+    const up = (): void => {
+      if (!dragging) return
+      dragging = false
+    }
+    document.addEventListener('mousemove', move)
+    document.addEventListener('mouseup', up)
+    return () => {
+      document.removeEventListener('mousemove', move)
+      document.removeEventListener('mouseup', up)
+    }
+  })
+
+  $effect(() => {
+    const video = remoteScreen
+    if (!video || dragging) return
+    video.style.cursor = dragEnabled && !controlling ? 'grab' : ''
+  })
+
+  $effect(() => {
+    void room.chatMessages.length
+    void chatOpen
+    if (chatThread) chatThread.scrollTop = chatThread.scrollHeight
+  })
 
   const onDisplayStreamToggle = (): void => {
     room.ToggleDisplayStream()
@@ -416,6 +618,13 @@
 
   const recordRequestPending = $derived(
     room.activeVote?.kind === 'record' && room.activeVote.requesterId === room.localPeerId,
+  )
+  const recordLabel = $derived(
+    recordRequestPending
+      ? L.recording_vote_waiting()
+      : room.screenRecording
+        ? L.stop_recording()
+        : L.record_screen(),
   )
 
   const onToggleRecording = async (): Promise<void> => {
@@ -502,12 +711,6 @@
     captureFocus = true
   }
 
-  const onExitFullscreenClick = (e: MouseEvent): void => {
-    e.preventDefault()
-    e.stopPropagation()
-    void document.exitFullscreen()
-  }
-
   const onZoomInClick = (): void => {
     if (!remoteScreen) return
     zoomFactor += 0.1
@@ -521,598 +724,681 @@
     remoteScreen.style.scale = zoomFactor.toString()
   }
 
-  const connectionInputClass = $derived(
-    connectionStringIsValid === null ? '' : connectionStringIsValid ? 'input-success' : 'input-error'
-  )
-  const connectButtonClass = $derived(
-    connectionStringIsValid === null
-      ? 'btn-primary'
-      : connectionStringIsValid
-        ? 'btn-success'
-        : 'btn-error'
-  )
 </script>
 
-{#snippet recordButton()}
-  <button
-    title={recordRequestPending
-      ? L.recording_vote_waiting()
-      : room.screenRecording
-        ? L.stop_recording()
-        : L.record_screen()}
-    aria-label={recordRequestPending
-      ? L.recording_vote_waiting()
-      : room.screenRecording
-        ? L.stop_recording()
-        : L.record_screen()}
-    class="btn {room.screenRecording ? 'btn-error' : ''}"
-    disabled={recordRequestPending}
-    onclick={onToggleRecording}
-  >
-    <span class="icon">
-      <i class="fa-solid {room.screenRecording ? 'fa-stop' : 'fa-circle'}"></i>
-    </span>
-    <span
-      >{recordRequestPending
-        ? L.recording_vote_waiting()
-        : room.screenRecording
-          ? L.stop_recording()
-          : L.record_screen()}</span
-    >
-  </button>
+{#snippet avatarFace(peerId: string, name: string, image: string | undefined)}
+  {@const src = avatarImageUrl(image)}
+  {#if src && !brokenAvatars.includes(src)}
+    <img
+      src={src}
+      alt=""
+      onerror={() => markAvatarBroken(src)}
+    />
+  {:else}
+    {peerInitial(name)}
+  {/if}
+  <span class="peer-badges">
+    {#if peerId === room.coordinatorId}
+      <span class="peer-badge" title={L.coordinator()}>
+        <i class="fa-solid fa-satellite-dish"></i>
+      </span>
+    {/if}
+    {#if peerId === room.presenterId}
+      <span class="peer-badge" title={L.presenter()}>
+        <i class="fa-solid fa-display"></i>
+      </span>
+    {/if}
+  </span>
 {/snippet}
 
-<div class="flex justify-between items-center mb-4 gap-2 flex-wrap">
-  <div class="flex gap-2 flex-wrap">
-    {#if room.isPresenter}
-      <button
-        title={L.streaming_your_display()}
-        class="btn {room.displayStreamActive ? 'btn-success' : 'btn-error'}"
-        onclick={() => room.displayStreamActive ? onDisplayStreamToggle() : onChangeScreen()}
-      >
-        <span class="icon">
-          <i class="fa-solid fa-display"></i>
-        </span>
-      </button>
-      {#if room.displayStreamActive || room.screenRecording}
-        {@render recordButton()}
-      {/if}
-      {#if room.displayStreamActive}
-        <button class="btn btn-info" onclick={onChangeScreen}>
-          <span class="icon">
-            <i class="fa-solid fa-display"></i>
-          </span>
-          <span>{L.change_screen()}</span>
-        </button>
-        <button
-          title={room.windowShare
-            ? L.fullscreen_pointer_only()
-            : room.cursorsEnabled
-              ? L.remote_cursors_enabled()
-              : L.remote_cursors_disabled()}
-          class="btn {room.cursorsEnabled ? 'btn-success' : 'btn-error'}"
-          disabled={room.windowShare}
-          onclick={toggleRemoteCursors}
-        >
-          <span class="icon">
-            <i class="fas fa-mouse-pointer"></i>
-          </span>
-        </button>
-      {/if}
-    {:else}
-      <button
-        class="btn btn-primary"
-        onclick={onRequestPresent}
-        disabled={Boolean(room.activeVote) || room.presentCapturePending}
-      >
-        <span>{L.request_to_present()}</span>
-      </button>
-      {#if room.recordRemoteScreen && (room.remoteScreenActive || room.screenRecording)}
-        {@render recordButton()}
-      {/if}
-      {#if room.remoteScreenActive}
-        <button
-          class="btn {controlling ? 'btn-success' : 'btn-warning'}"
-          onclick={() => room.requestRemoteControl(true, true)}
-          disabled={Boolean(room.localRemoteGrant)}
-        >
-          <span>{L.remote_control_request_button()}</span>
-        </button>
-      {/if}
-    {/if}
-    {#if room.hasAudioInput}
-      <button
-        aria-label={room.microphoneActive ? L.microphone_active() : L.microphone_inactive()}
-        title={room.microphoneActive ? L.microphone_active() : L.microphone_inactive()}
-        class="btn {room.microphoneActive ? 'btn-success' : 'btn-error'}"
-        onclick={onMicrophoneToggle}
-      >
-        <span class="icon mic-btn-icon">
-          {#if room.microphoneActive}
-            <AudioVisualizer
-              className={visualizerIsActive ? '' : 'hidden'}
-              bind:visualizerIsActive
-              stream={room.GetAudioStream()}
-            />
-            <i class="fas fa-microphone {visualizerIsActive ? 'hidden' : ''}"></i>
-          {:else}
-            <i class="fas fa-microphone-slash"></i>
-          {/if}
-        </span>
-      </button>
-    {/if}
-    <button
-      aria-label={room.cameraActive ? L.camera_on() : L.camera_off()}
-      title={room.cameraActive ? L.camera_on() : L.camera_off()}
-      class="btn {room.cameraActive ? 'btn-success' : 'btn-error'}"
-      onclick={onCameraToggle}
-    >
-      <span class="icon">
-        <i class="fa-solid {room.cameraActive ? 'fa-video' : 'fa-video-slash'}"></i>
-      </span>
-    </button>
-    <button class="btn btn-info" onclick={onChatClick}>
-      <span class="icon">
-        <i class="fa-solid fa-comment"></i>
-      </span>
-      <span>{L.chat()}</span>
-    </button>
-    {#if showInvite && room.isCoordinator}
-      <div class="flex flex-wrap gap-2 mb-4">
-        <div class="join w-full mb-4">
-          <span class="tooltip tooltip-top {inviteFormIsVisible ? 'hidden' : ''}" data-tip={inviteAnotherTextLoading === '' ? L.invite_another() : inviteAnotherTextLoading}>
-            <button class="btn btn-primary" bind:this={inviteAnotherButton} aria-label={inviteAnotherTextLoading === '' ? L.invite_another() : inviteAnotherTextLoading} onclick={onCopyInvite}>
-              <span class="icon">
-                <i class="fa-solid fa-user-plus"></i>
-              </span>
-              {inviteAnotherTextLoading}
-            </button>
-          </span>
-          <span class="tooltip tooltip-top" data-tip={L.cancel()}>
+<div class="session">
+  <header class="session-bar">
+    <span class="session-title">{title}</span>
+    <div class="session-bar-end">
+      {#if room.e2eeActive && room.mediaE2eeActive}
+        {#if room.verification}
+          <div class="lock-wrap" data-session-pop>
             <button
-              class="btn join-item btn-error not-hover:btn-soft {inviteFormIsVisible ? '' : 'hidden'}"
-              aria-label={L.cancel()}
-              onclick={() => {
-                inviteFormIsVisible = false
-              }}
+              type="button"
+              class="lock-chip"
+              aria-expanded={encryptionOpen}
+              onclick={() => (encryptionOpen = !encryptionOpen)}
             >
-              <span class="fa-solid fa-user"></span>
-              <span class="fa-solid fa-ban"></span>
+              <i class="fa-solid fa-lock"></i>
+              <span>{L.e2ee_on()}</span>
             </button>
-          </span>
-          <span class="flex-1 {inviteFormIsVisible ? '' : 'hidden'}">
-            <span class="tooltip tooltip-top" data-tip={L.participant_connection_string()}>
-              <input
-                class="input join-item flex-3 max-w-24 {connectionInputClass}"
-                bind:value={appState.hostUrl}
-                type="text"
-              />
+            {#if encryptionOpen}
+              <div class="lock-pop">
+                <p>
+                  <strong>{L.verification_code()}:</strong>
+                </p>
+                <p class="verify-code">{room.verification.securityCode}</p>
+                <p class="verify-help">{L.verification()}</p>
+                <table class="verify-table">
+                  <thead>
+                    <tr>
+                      <th>Peer ID</th>
+                      <th>Fingerprint</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each room.verification.members as member (member.peerId)}
+                      <tr>
+                        <td>
+                          {member.peerId.slice(0, 8)}
+                          {member.peerId === room.localPeerId ? `(${L.you()})` : ''}
+                        </td>
+                        <td>{member.fingerprint}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            {/if}
+          </div>
+        {/if}
+      {:else if room.e2eeActive}
+        <span class="lock-chip is-bad">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          {L.e2ee_app_only()}
+        </span>
+      {:else}
+        <span class="lock-chip is-warn">
+          <i class="fa-solid fa-lock-open"></i>
+          {L.e2ee_off()}
+        </span>
+      {/if}
+      {@render barEnd?.()}
+    </div>
+  </header>
+
+  <div
+    bind:this={videoStage}
+    class="session-stage dock-{dockEdge}"
+    class:chrome-quiet={chromeQuiet}
+    role="region"
+    aria-label={title || L.remote_screen()}
+    onpointermove={onStagePointerMove}
+    onpointerleave={onStagePointerLeave}
+  >
+    <video
+      bind:this={remoteScreen}
+      id="remote_screen"
+      class="stage-video {room.sessionEndedReason ? 'is-ended' : ''} {showBrokenVideo || !showVideo ? 'is-off' : ''}"
+      autoplay
+      playsinline
+      muted
+      disablepictureinpicture
+      ondblclick={onRemoteScreenDblClick}
+      onmousedown={onVideoMouseDown}
+      onmousemove={queueMove}
+      onpointermove={queueMove}
+      onpointerdown={onRemotePointerDown}
+      onpointerup={onRemotePointerUp}
+      onpointercancel={onRemotePointerUp}
+      onlostpointercapture={onLostPointerCapture}
+      onwheel={onRemoteWheel}
+      oncontextmenu={onRemoteContextMenu}
+    ></video>
+
+    {#if room.cameraPreviews.length > 0}
+      <div class="camera-strip {cameraPlace}" class:shift-for-chat={chatOpen}>
+        {#each room.cameraPreviews as preview (preview.peerId)}
+          {@const peer = room.peers.find((item) => item.id === preview.peerId)}
+          <div class="camera-tile">
+            <video autoplay playsinline muted use:attachCamera={preview.stream}></video>
+            <span class="camera-name">
+              {peer?.username ?? preview.peerId.slice(0, 8)}
+              {preview.peerId === room.localPeerId ? ` (${L.you()})` : ''}
             </span>
-            <span class="tooltip tooltip-top" data-tip={L.connect()}>
-              <button
-                class="btn join-item {connectButtonClass}"
-                aria-label={L.connect()}
-                onclick={onConnectInvite}
-                disabled={!connectionStringIsValid}
-              >
-                <span class="fa-solid fa-plug"></span>
-              </button>
-            </span>
-          </span>
-        </div>
+          </div>
+        {/each}
       </div>
     {/if}
-  </div>
-  <div class="flex gap-2">
-    <button class="btn btn-error" onclick={onLeaveClick}>
-      <span class="icon">
-        <i class="fas fa-unlink"></i>
-      </span>
-      <span>{L.leave()}</span>
-    </button>
-    {#if room.isCoordinator}
-      <button class="btn btn-error" onclick={onEndSessionClick}>
-        <span>{L.end_session()}</span>
-      </button>
-    {/if}
-  </div>
-</div>
 
-{#if room.presenterGone && !room.isPresenter && !room.sessionEndedReason}
-  <div class="alert alert-warning mb-4">{L.presenter_left()}</div>
-{/if}
-
-{#if room.identityChanged}
-  <div class="alert alert-warning mb-4">{L.identity_changed()}</div>
-{/if}
-
-{#if room.emergencyStopMessage}
-  <div class="alert alert-error mb-4">{L.remote_control_emergency()}</div>
-{/if}
-
-{#if controlling}
-  <div class="alert alert-info mb-4">
-    {L.remote_control_controlling({ name: room.presenterUsername() || L.presenter() })}
-    {#if localGrant?.mouse}· {L.remote_control_mouse()}{/if}
-    {#if localGrant?.keyboard}· {L.remote_control_keyboard()}{/if}
-  </div>
-{/if}
-
-{#if room.isPresenter && room.activeRemoteController}
-  {@const controller = room.peers.find((peer) => peer.id === room.activeRemoteController?.peerId)}
-  <div class="alert alert-warning mb-4">
-    <div>
-      <p class="font-semibold">{L.remote_control_active()}</p>
-      <p>
-        {controller?.username ?? room.activeRemoteController.peerId.slice(0, 8)}:
-        {#if room.activeRemoteController.mouse}{L.remote_control_mouse()}{/if}
-        {#if room.activeRemoteController.mouse && room.activeRemoteController.keyboard} + {/if}
-        {#if room.activeRemoteController.keyboard}{L.remote_control_keyboard()}{/if}
-      </p>
-      <p class="text-sm opacity-80">{L.remote_control_emergency_hotkey({ hotkey: room.emergencyHotkeyLabel })}</p>
-    </div>
-  </div>
-{/if}
-
-{#if room.isPresenter && room.remoteControlCaps && !room.remoteControlCaps.emergencyHotkey}
-  <div class="alert alert-warning mb-4">
-    <span>{L.remote_control_unavailable()}</span>
-    {#if room.remoteControlCaps.backend === 'macos'}
-      <MacSidecarPermissions
-        caps={room.remoteControlCaps}
-        onRequest={(capability) => room.requestRemoteControlPermission(capability)}
-      />
-    {:else if room.remoteControlCaps.unavailableReason === 'evdev-permission'}
-      <p class="text-sm">{L.remote_control_evdev_permission()}</p>
-    {:else if room.remoteControlCaps.unavailableReason === 'accessibility-permission'}
-      <button class="btn btn-sm" onclick={() => room.requestRemoteControlPermission('post')}>
-        {L.remote_control_request_permission()}
-      </button>
-    {/if}
-  </div>
-{/if}
-
-{#each room.remoteControlRequests as request (request.peerId)}
-  <div class="alert mb-4">
-    <span>{L.remote_control_request({ name: request.username })}</span>
-    <div class="flex flex-wrap gap-2">
-      <button
-        class="btn btn-sm"
-        disabled={room.windowShare}
-        title={room.windowShare ? L.fullscreen_pointer_only() : undefined}
-        onclick={() => room.grantRemoteControl(request.peerId, { mouse: true, keyboard: false })}
-      >
-        {L.remote_control_allow_mouse()}
-      </button>
-      <button class="btn btn-sm" onclick={() => room.grantRemoteControl(request.peerId, { mouse: false, keyboard: true })}>
-        {L.remote_control_allow_keyboard()}
-      </button>
-      <button
-        class="btn btn-sm btn-primary"
-        disabled={room.windowShare}
-        title={room.windowShare ? L.fullscreen_pointer_only() : undefined}
-        onclick={() => room.grantRemoteControl(request.peerId, { mouse: true, keyboard: true })}
-      >
-        {L.remote_control_allow_both()}
-      </button>
-      <button class="btn btn-sm btn-ghost" onclick={() => room.denyRemoteControlRequest(request.peerId)}>
-        {L.remote_control_deny()}
-      </button>
-    </div>
-  </div>
-{/each}
-
-<div class="mb-4">
-  <h2 class="font-semibold mb-2">{L.e2ee_status()}</h2>
-  {#if room.e2eeActive && room.mediaE2eeActive}
-    {#if room.verification}
-      <details class="collapse" name="e2ee-verification">
-        <summary class="badge badge-success cursor-pointer pointer-none">
-          {L.e2ee_on()}
-          <span class="ml-1 text-success-content fa-solid fa-lock"></span>
-        </summary>
-        <div class="collapse-content mt-2 text-sm">
-          <p><span class="font-semibold">{L.verification_code()}:</span> {room.verification.securityCode}</p>
-          <p class="opacity-70">{L.verification()}</p>
-          <div class="overflow-x-auto rounded-box border border-base-content/5 bg-base-100 max-w-fit">
-            <table class="table max-w-fit">
-              <thead>
-                <tr>
-                  <th>Peer ID</th>
-                  <th>Fingerprint</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each room.verification.members as member (member.peerId)}
-                  <tr>
-                    <td>
-                      {member.peerId.slice(0, 8)}
-                      {member.peerId === room.localPeerId ? `(${L.you()})` : ''}
-                    </td>
-                    <td class="uppercase">{member.fingerprint}</td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+    <aside class="session-chat" class:is-open={chatOpen}>
+      <header class="session-chat-bar">
+        <h2>{L.chat()}</h2>
+        <button
+          type="button"
+          class="dock-btn"
+          title={L.cancel()}
+          aria-label={L.cancel()}
+          onclick={() => (chatOpen = false)}
+        >
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </header>
+      <div class="session-chat-thread" bind:this={chatThread}>
+        {#each room.chatMessages as message (message.id)}
+          <div class="call-message" class:is-local={message.from === room.localPeerId}>
+            <div class="call-message-meta">
+              <span>{message.name}</span>
+              <time>{formatChatTime(message.at)}</time>
+            </div>
+            <p>{message.text}</p>
           </div>
-        </div>
-      </details>
-    {/if}
-  {:else if room.e2eeActive}
-    <p class="badge badge-error">
-      {L.e2ee_app_only()}
-      <span class="ml-1 text-error-content fa-solid fa-triangle-exclamation"></span>
-    </p>
-  {:else}
-    <p class="badge badge-warning">
-      {L.e2ee_off()}
-      <span class="ml-1 text-warning-content fa-solid fa-lock-open"></span>
-    </p>
-  {/if}
-  {#if room.e2eeError}
-    <p class="badge badge-warning">
-      {L.e2ee_off()}
-      <span class="ml-1 text-warning-content fa-solid fa-lock-open"></span>
-    </p>
-    <p class="text-error text-sm mt-1">
-      {room.e2eeError}
-    </p>
-  {/if}
-</div>
+        {/each}
+      </div>
+      <form class="call-compose" onsubmit={onChatSubmit}>
+        <input
+          class="session-input"
+          bind:value={chatDraft}
+          placeholder={L.chat_placeholder()}
+          maxlength="2000"
+        />
+        <button class="session-btn session-btn-accent" type="submit">{L.send()}</button>
+      </form>
+    </aside>
 
-<div class="mb-4">
-  <h2 class="font-semibold mb-2">{L.peer_list()}</h2>
-  <div class="rounded-box border border-base-content/5 bg-base-100 max-w-fit">
-    <table class="table">
-      <thead>
-        <tr class="bg-base-300">
-          <th><span class="fa-solid fa-user"></span> {L.username()}</th>
-          <th><span class="fa-solid fa-computer-mouse"></span> {L.remote_control_mouse()}</th>
-          <th><span class="fa-solid fa-keyboard"></span> {L.remote_control_keyboard()}</th>
-          <th><span class="fa-solid fa-people-group"></span> Actions</th>
-        </tr>
-      </thead>
-      <tbody>
+    {#if showBrokenVideo}
+      <div class="stage-broken" aria-hidden="true">
+        <img src={brokenVideoUrl} alt="" />
+      </div>
+    {/if}
+
+    {#if !showVideo}
+      <div class="presenter-well">
+        <div class="presenter-mark" aria-hidden="true">
+          <i class="fa-solid fa-display"></i>
+        </div>
+        <p>
+          {room.displayStreamActive ? L.streaming_your_display() : L.not_streaming_your_display()}
+        </p>
+        {#if !room.displayStreamActive}
+          <button type="button" class="session-btn session-btn-accent" onclick={onChangeScreen}>
+            {L.share_your_screen()}
+          </button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if showPresenterLeft}
+      <p class="well-caption">{L.presenter_left()}</p>
+    {/if}
+
+    <div class="session-people">
       {#each room.peers as peer (peer.id)}
-        <tr class="hover:bg-base-200">
-          <td>
-            {peer.username}{peer.id === room.localPeerId ? ` (${L.you()})` : ''}
-            {#if peer.id === room.coordinatorId}
-              <span class="tooltip tooltip-top" data-tip={L.coordinator()}>
-                <span class="text-info fa-solid fa-satellite-dish"></span>
-              </span>
-            {/if}
-            {#if peer.id === room.presenterId}
-              <span class="tooltip tooltip-top" data-tip={L.presenter()}>
-                <span class="text-info fa-solid fa-desktop"></span>
-              </span>
-            {/if}
-          </td>
-          {#if room.isPresenter && peer.id !== room.localPeerId}
-            <td>
-              <label
-                class="flex items-center gap-1"
-                title={room.windowShare ? L.fullscreen_pointer_only() : undefined}
-              >
-                <input
-                  type="checkbox"
-                  class="checkbox"
-                  disabled={!room.displayStreamActive || room.windowShare}
-                  checked={Boolean(room.remoteControl[peer.id]?.mouse)}
-                  onchange={(e) => {
-                    const mouse = e.currentTarget.checked
-                    const keyboard = Boolean(room.remoteControl[peer.id]?.keyboard)
-                    if (mouse || keyboard) void room.grantRemoteControl(peer.id, { mouse, keyboard })
-                    else void room.revokeRemoteControl(peer.id, 'host')
-                  }}
-                />
-                </label>
-            </td>
-            <td>
-              <label class="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  class="checkbox"
-                  disabled={room.displayStreamActive ? false : true}
-                  checked={Boolean(room.remoteControl[peer.id]?.keyboard)}
-                  onchange={(e) => {
-                    const keyboard = e.currentTarget.checked
-                    const mouse = Boolean(room.remoteControl[peer.id]?.mouse)
-                    if (mouse || keyboard) void room.grantRemoteControl(peer.id, { mouse, keyboard })
-                    else void room.revokeRemoteControl(peer.id, 'host')
-                  }}
-                />
-              </label>
-            </td>
-            {:else}
-              <td>
-                {#if room.remoteControl[peer.id]?.mouse}
-                  <span class="text-success fa-solid fa-check"></span>
+        {@const self = peer.id === room.localPeerId}
+        <div class="peer" data-session-pop={self ? undefined : ''}>
+          {#if self}
+            <span
+              class="peer-avatar {peerHasControl(peer.id) ? 'has-control' : ''}"
+              style="background: {peer.backgroundColor}; color: {peer.foregroundColor}"
+              title="{peer.username} ({L.you()})"
+            >
+              {@render avatarFace(peer.id, peer.username, peer.image)}
+            </span>
+          {:else}
+            <button
+              type="button"
+              class="peer-avatar {peerHasControl(peer.id) ? 'has-control' : ''}"
+              style="background: {peer.backgroundColor}; color: {peer.foregroundColor}"
+              title={peer.username}
+              aria-label={peer.username}
+              aria-expanded={openPeerId === peer.id}
+              onclick={() => (openPeerId = openPeerId === peer.id ? null : peer.id)}
+            >
+              {@render avatarFace(peer.id, peer.username, peer.image)}
+            </button>
+            {#if openPeerId === peer.id}
+              <div class="peer-menu" role="menu">
+                <p class="menu-name">{peer.username}</p>
+                {#if room.isPresenter}
+                  <label
+                    class="menu-row"
+                    title={room.windowShare ? L.fullscreen_pointer_only() : undefined}
+                  >
+                    <span>{L.remote_control_mouse()}</span>
+                    <input
+                      type="checkbox"
+                      disabled={!room.displayStreamActive || room.windowShare}
+                      checked={Boolean(room.remoteControl[peer.id]?.mouse)}
+                      onchange={(e) => {
+                        const mouse = e.currentTarget.checked
+                        const keyboard = Boolean(room.remoteControl[peer.id]?.keyboard)
+                        setPeerControl(peer.id, { mouse, keyboard })
+                      }}
+                    />
+                  </label>
+                  <label class="menu-row">
+                    <span>{L.remote_control_keyboard()}</span>
+                    <input
+                      type="checkbox"
+                      disabled={!room.displayStreamActive}
+                      checked={Boolean(room.remoteControl[peer.id]?.keyboard)}
+                      onchange={(e) => {
+                        const keyboard = e.currentTarget.checked
+                        const mouse = Boolean(room.remoteControl[peer.id]?.mouse)
+                        setPeerControl(peer.id, { mouse, keyboard })
+                      }}
+                    />
+                  </label>
+                {:else}
+                  {#if room.remoteControl[peer.id]?.mouse}
+                    <p class="menu-status">
+                      <i class="fa-solid fa-check"></i>
+                      {L.remote_control_mouse()}
+                    </p>
+                  {/if}
+                  {#if room.remoteControl[peer.id]?.keyboard}
+                    <p class="menu-status">
+                      <i class="fa-solid fa-check"></i>
+                      {L.remote_control_keyboard()}
+                    </p>
+                  {/if}
                 {/if}
-              </td>
-              <td>
-                {#if room.remoteControl[peer.id]?.keyboard}
-                  <span class="text-success fa-solid fa-check"></span>
-                {/if}
-              </td>
-            {/if}
-            <td>
-            {#if peer.id !== room.localPeerId}
-              <span class="tooltip tooltip-top" data-tip={L.remove_from_session()}>
                 <button
                   type="button"
-                  class="btn btn-ghost hover:btn-warning"
+                  class="session-btn session-btn-quiet menu-remove"
                   aria-label={L.remove_from_session()}
                   disabled={Boolean(room.activeVote) || !room.canRequestKick(peer.id)}
                   onclick={() => onRequestKick(peer.id)}
                 >
-                  <span class="icon">
-                    <i class="fa-solid fa-user-minus"></i>
-                  </span>
+                  <i class="fa-solid fa-user-minus"></i>
+                  {L.remove_from_session()}
                 </button>
-              </span>
+              </div>
             {/if}
-          </td>
-        </tr>
+          {/if}
+        </div>
       {/each}
-      </tbody>
-    </table>
-  </div>
-</div>
+    </div>
 
-<div class={showVideo ? 'relative' : 'hidden'}>
-  <fieldset class="fieldset px-0">
-    <legend class="fieldset-legend">{L.remote_screen()}</legend>
-    <div bind:this={videoStage} class="video-overflow video-stage relative">
-      {#if showBrokenVideo}
-        <div class="broken-video" aria-hidden="true">
-          <img src={brokenVideoUrl} alt="" />
+    {#if room.identityChanged || room.emergencyStopMessage || showControlWarning || room.e2eeError}
+      <div class="session-banner">
+        {#if room.identityChanged}
+          <div class="session-note">
+            <p>{L.identity_changed()}</p>
+          </div>
+        {/if}
+        {#if room.emergencyStopMessage}
+          <div class="session-note is-danger">
+            <p>{L.remote_control_emergency()}</p>
+          </div>
+        {/if}
+        {#if showControlWarning && room.remoteControlCaps}
+          <div class="session-note">
+            <p>{L.remote_control_unavailable()}</p>
+            {#if room.remoteControlCaps.backend === 'macos'}
+              <MacSidecarPermissions
+                embedded
+                caps={room.remoteControlCaps}
+                onRequest={(capability) => room.requestRemoteControlPermission(capability)}
+              />
+            {:else if room.remoteControlCaps.unavailableReason === 'evdev-permission'}
+              <p class="session-note-detail">{L.remote_control_evdev_permission()}</p>
+            {:else if room.remoteControlCaps.unavailableReason === 'accessibility-permission'}
+              <button
+                type="button"
+                class="session-btn"
+                onclick={() => room.requestRemoteControlPermission('post')}
+              >
+                {L.remote_control_request_permission()}
+              </button>
+            {/if}
+          </div>
+        {/if}
+        {#if room.e2eeError}
+          <div class="session-note is-danger">
+            <p>{L.e2ee_off()}</p>
+            <p class="session-note-detail">{room.e2eeError}</p>
+          </div>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="session-bottom edge-{dockEdge}">
+      {#if room.remoteControlRequests.length > 0}
+        <div class="session-requests">
+          {#each room.remoteControlRequests as request (request.peerId)}
+            <div class="session-card request-card">
+              <p>{L.remote_control_request({ name: request.username })}</p>
+              <div class="request-actions">
+                <button
+                  type="button"
+                  class="session-btn"
+                  disabled={room.windowShare}
+                  title={room.windowShare ? L.fullscreen_pointer_only() : undefined}
+                  onclick={() => room.grantRemoteControl(request.peerId, { mouse: true, keyboard: false })}
+                >
+                  {L.remote_control_allow_mouse()}
+                </button>
+                <button
+                  type="button"
+                  class="session-btn"
+                  onclick={() => room.grantRemoteControl(request.peerId, { mouse: false, keyboard: true })}
+                >
+                  {L.remote_control_allow_keyboard()}
+                </button>
+                <button
+                  type="button"
+                  class="session-btn session-btn-accent"
+                  disabled={room.windowShare}
+                  title={room.windowShare ? L.fullscreen_pointer_only() : undefined}
+                  onclick={() => room.grantRemoteControl(request.peerId, { mouse: true, keyboard: true })}
+                >
+                  {L.remote_control_allow_both()}
+                </button>
+                <button
+                  type="button"
+                  class="session-btn session-btn-quiet"
+                  onclick={() => room.denyRemoteControlRequest(request.peerId)}
+                >
+                  {L.remote_control_deny()}
+                </button>
+              </div>
+            </div>
+          {/each}
         </div>
       {/if}
-      <video
-        bind:this={remoteScreen}
-        id="remote_screen"
-        class="{videoClass} {showBrokenVideo ? 'video-off' : ''}"
-        autoplay
-        playsinline
-        muted
-        disablepictureinpicture
-        ondblclick={onRemoteScreenDblClick}
-        onmousemove={queueMove}
-        onpointermove={queueMove}
-        onpointerdown={onRemotePointerDown}
-        onpointerup={onRemotePointerUp}
-        onpointercancel={onRemotePointerUp}
-        onlostpointercapture={onLostPointerCapture}
-        onwheel={onRemoteWheel}
-        oncontextmenu={onRemoteContextMenu}
-      ></video>
-      <button
-        type="button"
-        class="exit-fullscreen-btn btn btn-neutral btn-sm"
-        title={L.exit_fullscreen()}
-        aria-label={L.exit_fullscreen()}
-        onpointerdown={(e) => e.stopPropagation()}
-        onpointerup={(e) => e.stopPropagation()}
-        onclick={onExitFullscreenClick}
-      >
-        <span class="icon">
-          <i class="fa-solid fa-compress"></i>
-        </span>
-      </button>
+
+      <div class="session-chrome">
+        {#if controlling}
+          <p class="session-status-line">
+            {L.remote_control_controlling({ name: room.presenterUsername() || L.presenter() })}
+            {#if localGrant?.mouse}· {L.remote_control_mouse()}{/if}
+            {#if localGrant?.keyboard}· {L.remote_control_keyboard()}{/if}
+          </p>
+        {:else if controllerStatus}
+          <p class="session-status-line">
+            {L.remote_control_active()}:
+            {controllerStatus.name}
+            {#if controllerStatus.mouse}· {L.remote_control_mouse()}{/if}
+            {#if controllerStatus.keyboard}· {L.remote_control_keyboard()}{/if}
+            · {L.remote_control_emergency_hotkey({ hotkey: room.emergencyHotkeyLabel })}
+          </p>
+        {/if}
+
+        <div class="session-dock">
+          {#if room.isPresenter}
+            <button
+              type="button"
+              class="dock-btn {room.displayStreamActive ? 'is-on' : 'is-danger'}"
+              title={room.displayStreamActive ? L.streaming_your_display() : L.share_your_screen()}
+              aria-label={room.displayStreamActive ? L.streaming_your_display() : L.share_your_screen()}
+              onclick={() => (room.displayStreamActive ? onDisplayStreamToggle() : onChangeScreen())}
+            >
+              <i class="fa-solid fa-display"></i>
+            </button>
+            {#if room.displayStreamActive}
+              <button
+                type="button"
+                class="dock-btn"
+                title={L.change_screen()}
+                aria-label={L.change_screen()}
+                onclick={onChangeScreen}
+              >
+                <i class="fa-solid fa-repeat"></i>
+              </button>
+              <button
+                type="button"
+                class="dock-btn {room.cursorsEnabled ? 'is-on' : ''}"
+                title={room.windowShare
+                  ? L.fullscreen_pointer_only()
+                  : room.cursorsEnabled
+                    ? L.remote_cursors_enabled()
+                    : L.remote_cursors_disabled()}
+                aria-label={room.cursorsEnabled ? L.remote_cursors_enabled() : L.remote_cursors_disabled()}
+                disabled={room.windowShare}
+                onclick={toggleRemoteCursors}
+              >
+                <i class="fa-solid fa-arrow-pointer"></i>
+              </button>
+            {/if}
+          {:else}
+            <button
+              type="button"
+              class="dock-btn"
+              title={L.request_to_present()}
+              aria-label={L.request_to_present()}
+              disabled={Boolean(room.activeVote) || room.presentCapturePending}
+              onclick={onRequestPresent}
+            >
+              <i class="fa-solid fa-person-chalkboard"></i>
+            </button>
+            {#if room.remoteScreenActive}
+              <button
+                type="button"
+                class="dock-btn {controlling ? 'is-on' : ''}"
+                title={L.remote_control_request_button()}
+                aria-label={L.remote_control_request_button()}
+                disabled={Boolean(room.localRemoteGrant)}
+                onclick={() => room.requestRemoteControl(true, true)}
+              >
+                <i class="fa-solid fa-computer-mouse"></i>
+              </button>
+            {/if}
+          {/if}
+
+          {#if showRecord}
+            <button
+              type="button"
+              class="dock-btn {room.screenRecording ? 'is-danger is-live' : ''}"
+              title={recordLabel}
+              aria-label={recordLabel}
+              disabled={recordRequestPending}
+              onclick={onToggleRecording}
+            >
+              <i class="fa-solid {room.screenRecording ? 'fa-stop' : 'fa-circle'}"></i>
+            </button>
+          {/if}
+
+          {#if room.hasAudioInput}
+            <button
+              type="button"
+              class="dock-btn {room.microphoneActive ? 'is-on' : 'is-danger'}"
+              title={room.microphoneActive ? L.microphone_active() : L.microphone_inactive()}
+              aria-label={room.microphoneActive ? L.microphone_active() : L.microphone_inactive()}
+              onclick={onMicrophoneToggle}
+            >
+              <span class="dock-mic">
+                {#if room.microphoneActive}
+                  <AudioVisualizer
+                    className={visualizerIsActive ? '' : 'hidden'}
+                    bind:visualizerIsActive
+                    stream={room.GetAudioStream()}
+                  />
+                  <i class="fa-solid fa-microphone {visualizerIsActive ? 'hidden' : ''}"></i>
+                {:else}
+                  <i class="fa-solid fa-microphone-slash"></i>
+                {/if}
+              </span>
+            </button>
+          {/if}
+
+          <button
+            type="button"
+            class="dock-btn {room.cameraActive ? 'is-on' : ''}"
+            title={room.cameraActive ? L.camera_on() : L.camera_off()}
+            aria-label={room.cameraActive ? L.camera_on() : L.camera_off()}
+            onclick={onCameraToggle}
+          >
+            <i class="fa-solid {room.cameraActive ? 'fa-video' : 'fa-video-slash'}"></i>
+          </button>
+
+          {#if showVideo && !room.isPresenter}
+            <span class="dock-sep"></span>
+            <button
+              type="button"
+              class="dock-btn"
+              title={L.zoom_out()}
+              aria-label={L.zoom_out()}
+              onclick={onZoomOutClick}
+            >
+              <i class="fa-solid fa-magnifying-glass-minus"></i>
+            </button>
+            <button
+              type="button"
+              class="dock-btn"
+              title={L.zoom_in()}
+              aria-label={L.zoom_in()}
+              onclick={onZoomInClick}
+            >
+              <i class="fa-solid fa-magnifying-glass-plus"></i>
+            </button>
+            <button
+              type="button"
+              class="dock-btn"
+              title={stageFullscreen ? L.exit_fullscreen() : L.fullscreen()}
+              aria-label={stageFullscreen ? L.exit_fullscreen() : L.fullscreen()}
+              onclick={onFullscreenClick}
+            >
+              <i class="fa-solid {stageFullscreen ? 'fa-compress' : 'fa-expand'}"></i>
+            </button>
+          {/if}
+
+          <span class="dock-sep"></span>
+          {#if showVideo}
+            <div class="invite-anchor" data-session-pop>
+              <button
+                type="button"
+                class="dock-btn {dragMenuOpen ? 'is-on' : ''}"
+                title={L.drag_picture()}
+                aria-label={L.drag_picture()}
+                aria-expanded={dragMenuOpen}
+                onclick={() => {
+                  dragMenuOpen = !dragMenuOpen
+                  dockMenuOpen = false
+                }}
+              >
+                <i class="fa-solid fa-hand"></i>
+              </button>
+              {#if dragMenuOpen}
+                <div class="peer-menu dock-menu">
+                  <button
+                    type="button"
+                    class="menu-row"
+                    onclick={() => {
+                      dragEnabled = !dragEnabled
+                      dragMenuOpen = false
+                    }}
+                  >
+                    {dragEnabled ? L.drag_disable() : L.drag_enable()}
+                  </button>
+                  <button type="button" class="menu-row" onclick={resetVideoPosition}>
+                    {L.reset_position()}
+                  </button>
+                </div>
+              {/if}
+            </div>
+          {/if}
+          <button
+            type="button"
+            class="dock-btn {chatOpen ? 'is-on' : ''}"
+            title={L.chat()}
+            aria-label={L.chat()}
+            aria-pressed={chatOpen}
+            onclick={onChatClick}
+          >
+            <i class="fa-solid fa-comment"></i>
+          </button>
+          <div class="invite-anchor" data-session-pop>
+            <button
+              type="button"
+              class="dock-btn {dockMenuOpen ? 'is-on' : ''}"
+              title={L.dock_edge()}
+              aria-label={L.dock_edge()}
+              aria-expanded={dockMenuOpen}
+              onclick={() => {
+                dockMenuOpen = !dockMenuOpen
+                dragMenuOpen = false
+              }}
+            >
+              <i class="fa-solid fa-border-all"></i>
+            </button>
+            {#if dockMenuOpen}
+              <div class="peer-menu dock-menu">
+                {#each dockEdges as edge (edge)}
+                  <button
+                    type="button"
+                    class="menu-row"
+                    onclick={() => saveDockEdge(edge)}
+                  >
+                    <span>{dockEdgeLabel(edge)}</span>
+                    {#if dockEdge === edge}
+                      <i class="fa-solid fa-check"></i>
+                    {/if}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </div>
+          {#if showInvite && room.isCoordinator}
+            <div class="invite-anchor" data-session-pop>
+              <button
+                type="button"
+                class="dock-btn {inviteFormIsVisible ? 'is-on' : ''}"
+                title={inviteAnotherTextLoading === '' ? L.invite_another() : inviteAnotherTextLoading}
+                aria-label={inviteAnotherTextLoading === '' ? L.invite_another() : inviteAnotherTextLoading}
+                bind:this={inviteAnotherButton}
+                onclick={onCopyInvite}
+              >
+                <i class="fa-solid fa-user-plus"></i>
+              </button>
+              {#if inviteFormIsVisible}
+                <div class="invite-pop">
+                  <button
+                    type="button"
+                    class="session-btn session-btn-quiet"
+                    aria-label={L.cancel()}
+                    onclick={() => (inviteFormIsVisible = false)}
+                  >
+                    {L.cancel()}
+                  </button>
+                  <input
+                    class="session-input {connectionStringIsValid === true
+                      ? 'is-valid'
+                      : connectionStringIsValid === false
+                        ? 'is-invalid'
+                        : ''}"
+                    bind:value={appState.hostUrl}
+                    type="text"
+                    aria-label={L.participant_connection_string()}
+                    placeholder={L.participant_connection_string()}
+                  />
+                  <button
+                    type="button"
+                    class="session-btn session-btn-accent"
+                    aria-label={L.connect()}
+                    title={L.connect()}
+                    onclick={onConnectInvite}
+                    disabled={!connectionStringIsValid}
+                  >
+                    <i class="fa-solid fa-plug"></i>
+                  </button>
+                </div>
+              {/if}
+            </div>
+          {/if}
+
+          <span class="dock-sep"></span>
+          <button
+            type="button"
+            class="dock-btn is-danger"
+            title={L.leave()}
+            aria-label={L.leave()}
+            onclick={onLeaveClick}
+          >
+            <i class="fa-solid fa-phone-slash"></i>
+          </button>
+          {#if room.isCoordinator}
+            <button type="button" class="dock-btn dock-label" onclick={onEndSessionClick}>
+              {L.end_session()}
+            </button>
+          {/if}
+        </div>
+      </div>
     </div>
-  </fieldset>
-  <div class="flex gap-2 pb-5">
-    <button class="btn btn-info" onclick={onZoomInClick}>
-      <span class="icon">
-        <i class="fas fa-search-plus"></i>
-      </span>
-      <span>{L.zoom_in()}</span>
-    </button>
-    <button class="btn btn-info" onclick={onZoomOutClick}>
-      <span class="icon">
-        <i class="fas fa-search-minus"></i>
-      </span>
-      <span>{L.zoom_out()}</span>
-    </button>
-    <button class="btn btn-info" onclick={onFullscreenClick}>
-      <span class="icon">
-        <i class="fas fa-expand"></i>
-      </span>
-      <span>{L.fullscreen()}</span>
-    </button>
+
+    <SessionEndedOverlay
+      reason={room.sessionEndedReason}
+      onDismiss={() => {
+        room.dismissSessionEnded()
+        onReset()
+      }}
+    />
   </div>
 </div>
 
-<SessionEndedOverlay
-  reason={room.sessionEndedReason}
-  onDismiss={() => {
-    room.dismissSessionEnded()
-    onReset()
-  }}
-/>
-
 <PresenterVoteModal {room} />
-
-<style>
-  .video {
-    width: 100%;
-    height: auto;
-    transition:
-      transform 0.5s linear,
-      filter 0.3s ease,
-      opacity 0.3s ease;
-  }
-  .video-ended {
-    opacity: 0.5;
-    filter: grayscale(1) saturate(0.5);
-  }
-  .video-off {
-    display: none;
-  }
-  .broken-video {
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--color-base-200);
-  }
-  .broken-video img {
-    width: min(34%, 11rem);
-    height: auto;
-  }
-  @media (prefers-color-scheme: dark) {
-    .broken-video img {
-      filter: invert(1);
-      opacity: 0.8;
-    }
-  }
-  .video-overflow {
-    width: 100%;
-    height: auto;
-    overflow: hidden;
-  }
-  .exit-fullscreen-btn {
-    display: none;
-    position: absolute;
-    top: 1rem;
-    right: 1rem;
-    z-index: 30;
-    pointer-events: auto;
-  }
-  .video-stage:fullscreen,
-  .video-stage:-webkit-full-screen {
-    width: 100%;
-    height: 100%;
-    background: #000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .video-stage:fullscreen .video,
-  .video-stage:-webkit-full-screen .video {
-    width: 100%;
-    height: 100%;
-    max-height: 100%;
-    object-fit: contain;
-  }
-  .video-stage:fullscreen .broken-video,
-  .video-stage:-webkit-full-screen .broken-video {
-    width: 100%;
-    height: 100%;
-    aspect-ratio: auto;
-  }
-  .video-stage:fullscreen .exit-fullscreen-btn,
-  .video-stage:-webkit-full-screen .exit-fullscreen-btn {
-    display: inline-flex;
-  }
-  .mic-btn-icon {
-    width: 1.25rem;
-    height: 1.25rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-  }
-</style>
