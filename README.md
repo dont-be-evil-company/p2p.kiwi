@@ -31,27 +31,8 @@ That is not a signaling server for chat or media keys.
 
 ## Install
 
-## Install Manually
-
-Grab the latest release from the [GitHub releases page](https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest).
-
-## Install on Arch Linux
-
-```sh
-paru -S p2p-kiwi-bin`
-```
-
-or
-
-```sh
-yay -S p2p-kiwi-bin`
-```
-
-## Install via Homebrew
-
-```sh
-brew install --cask p2p-kiwi
-```
+Head over to [p2p.kiwi/install](https://p2p.kiwi/install)
+to download the latest version for your platform.
 
 ## `E2EE` (End-to-End Encryption)
 
