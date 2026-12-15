@@ -15,7 +15,7 @@ LINUX_FILES=(
   "dist/${BIN_NAME}_x86_64.AppImage"
   "dist/${BIN_NAME}_x86_64.flatpak"
   "dist/latest-linux.yml"
-  "dist/${BIN_NAME}-bin_x86_64.pkg.tar.zst"
+  "dist/${BIN_NAME}_x86_64.pkg.tar.zst"
 )
 
 LINUX_ARM64_FILES=(
@@ -23,7 +23,7 @@ LINUX_ARM64_FILES=(
   "dist/${BIN_NAME}_arm64.AppImage"
   "dist/${BIN_NAME}_aarch64.flatpak"
   "dist/latest-linux-arm64.yml"
-  "dist/${BIN_NAME}-bin_aarch64.pkg.tar.zst"
+  "dist/${BIN_NAME}_aarch64.pkg.tar.zst"
 )
 
 WINDOWS_FILES=(
