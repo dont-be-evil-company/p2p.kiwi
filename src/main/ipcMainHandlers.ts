@@ -19,6 +19,7 @@ import { hasRoutableIpv6 } from './networkFamily'
 import { bonjourClient } from './bonjour/client'
 import { emitSettingsSaved } from './settingsBus'
 import { isClosedStreamError } from './bonjour/trpc'
+import { setHostAwake } from './hostAwake'
 import type { CallKind, PresenceStatus, SignalType } from './bonjour/types'
 
 export const sidecarManager = createAppSidecarManager()
@@ -135,6 +136,10 @@ export const ipcMainHandlersInit = (): void => {
       const frame = {
         width: typeof width === 'number' && Number.isFinite(width) ? width : 0,
         height: typeof height === 'number' && Number.isFinite(height) ? height : 0,
+      }
+      if (reported === '' && frame.width <= 0 && frame.height <= 0) {
+        setHostAwake('share', false)
+        return null
       }
       const displays = screen.getAllDisplays().map((display) => {
         const dip = { width: display.bounds.width, height: display.bounds.height }
@@ -253,6 +258,15 @@ export const ipcMainHandlersInit = (): void => {
         const res = await sidecarManager.send('keyboard-capture-arm', {
           emergencyGeneration: remoteControlBridge.getEmergencyGeneration(),
         })
+        const code =
+          res.payload && typeof res.payload === 'object'
+            ? (res.payload as { code?: unknown }).code
+            : undefined
+        if (res.type === 'error' && code === 'injecting') {
+          if (epoch === captureEpoch && localCaptureTarget === wc) localCaptureTarget = null
+          if (epoch === captureEpoch) setLocalKeyCapture(wc, false)
+          return
+        }
         sidecarOk = res.type === 'ok'
       } catch {
         sidecarOk = false

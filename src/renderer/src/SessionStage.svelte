@@ -70,6 +70,7 @@
   )
   const localGrant = $derived(room.localRemoteGrant)
   const controlling = $derived(Boolean(localGrant && (localGrant.mouse || localGrant.keyboard)))
+  const controlFullscreen = $derived(stageFullscreen && controlling)
   const chromeHeld = $derived(
     Boolean(openPeerId) ||
       inviteFormIsVisible ||
@@ -816,6 +817,7 @@
     bind:this={videoStage}
     class="session-stage dock-{dockEdge}"
     class:chrome-quiet={chromeQuiet}
+    class:control-fullscreen={controlFullscreen}
     role="region"
     aria-label={title || L.remote_screen()}
     onpointermove={onStagePointerMove}
@@ -1239,7 +1241,7 @@
             </button>
             <button
               type="button"
-              class="dock-btn"
+              class="dock-btn dock-btn-fullscreen"
               title={stageFullscreen ? L.exit_fullscreen() : L.fullscreen()}
               aria-label={stageFullscreen ? L.exit_fullscreen() : L.fullscreen()}
               onclick={onFullscreenClick}

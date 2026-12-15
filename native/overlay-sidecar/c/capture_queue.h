@@ -11,8 +11,13 @@
 #endif
 
 static NativeCapturedKey g_cap_q[P2P_CAP_Q];
+#ifdef _WIN32
+static volatile LONG g_cap_head;
+static volatile LONG g_cap_tail;
+#else
 static int g_cap_head;
 static int g_cap_tail;
+#endif
 static int g_capture_active;
 #ifdef _WIN32
 static volatile LONG g_capture_locked;
@@ -44,6 +49,12 @@ void native_keyboard_capture_unlock(void) {
 #endif
 }
 
+#ifdef _WIN32
+static LONG cap_count(volatile LONG *value) {
+  return InterlockedCompareExchange(value, 0, 0);
+}
+#endif
+
 static void cap_push(
     unsigned int key_code,
     int down,
@@ -51,6 +62,25 @@ static void cap_push(
     int location,
     int repeat
 ) {
+#ifdef _WIN32
+  /* The low-level hook must not take a lock. SendInput waits for this hook,
+     and a lock held by the sidecar thread deadlocks the keyboard stack. */
+  LONG head;
+  LONG tail;
+  LONG slot;
+  if (!g_capture_active || key_code == 0) return;
+  head = cap_count(&g_cap_head);
+  tail = cap_count(&g_cap_tail);
+  if (head - tail >= P2P_CAP_Q) return;
+  slot = head % P2P_CAP_Q;
+  if (slot < 0) slot += P2P_CAP_Q;
+  g_cap_q[slot].key_code = key_code;
+  g_cap_q[slot].down = down ? 1 : 0;
+  g_cap_q[slot].modifiers = modifiers;
+  g_cap_q[slot].location = location;
+  g_cap_q[slot].repeat = repeat ? 1 : 0;
+  InterlockedIncrement(&g_cap_head);
+#else
   p2p_cap_lock();
   if (!g_capture_active || key_code == 0) {
     p2p_cap_unlock();
@@ -65,10 +95,22 @@ static void cap_push(
   g_cap_q[g_cap_head].repeat = repeat ? 1 : 0;
   g_cap_head = next;
   p2p_cap_unlock();
+#endif
 }
 
 int native_keyboard_capture_poll(NativeCapturedKey *out) {
   if (!out) return 0;
+#ifdef _WIN32
+  LONG tail = cap_count(&g_cap_tail);
+  LONG head = cap_count(&g_cap_head);
+  LONG slot;
+  if (tail == head) return 0;
+  slot = tail % P2P_CAP_Q;
+  if (slot < 0) slot += P2P_CAP_Q;
+  *out = g_cap_q[slot];
+  InterlockedIncrement(&g_cap_tail);
+  return 1;
+#else
   p2p_cap_lock();
   if (g_cap_tail == g_cap_head) {
     p2p_cap_unlock();
@@ -78,6 +120,7 @@ int native_keyboard_capture_poll(NativeCapturedKey *out) {
   g_cap_tail = (g_cap_tail + 1) % P2P_CAP_Q;
   p2p_cap_unlock();
   return 1;
+#endif
 }
 
 #endif

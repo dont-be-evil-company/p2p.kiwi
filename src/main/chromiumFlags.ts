@@ -27,7 +27,15 @@ const switchValue = (arg: string): string => {
 
 const MDNS_HIDE_FEATURE = 'WebRtcHideLocalIpsWithMdns'
 
+const WINDOWS_DISABLE_FEATURES = [MDNS_HIDE_FEATURE, 'CalculateNativeWinOcclusion']
+
 export const applyChromiumFlags = (): void => {
+  if (process.platform === 'win32') {
+    app.commandLine.appendSwitch('disable-renderer-backgrounding')
+    app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+    app.commandLine.appendSwitch('disable-features', WINDOWS_DISABLE_FEATURES.join(','))
+    return
+  }
   if (!isLinux) {
     app.commandLine.appendSwitch('disable-features', MDNS_HIDE_FEATURE)
     return

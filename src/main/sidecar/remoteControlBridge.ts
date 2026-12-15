@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron'
+import { setHostAwake } from '../hostAwake'
 import { orientNormalized } from './coordinates'
 import { portableKeyId, isPortableKeyCode, type PortableKeyCode } from '../../shared/portableKeys'
 import {
@@ -206,6 +207,7 @@ export class RemoteControlBridge {
     }
     if (res.type === 'error') throw new Error('sidecar refused to arm remote control')
     this.armed = true
+    setHostAwake('control', true)
     this.mouse = Boolean(grant.mouse)
     this.keyboard = Boolean(grant.keyboard)
     if (typeof grant.generation === 'number' && Number.isFinite(grant.generation)) {
@@ -388,6 +390,7 @@ export class RemoteControlBridge {
     this.pendingMove = null
     this.sessionId = ''
     this.peerId = ''
+    setHostAwake('control', false)
     if (notifyStatus) this.notifyRenderer('remote-control-status', this.getStatus())
   }
 

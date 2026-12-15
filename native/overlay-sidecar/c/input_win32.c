@@ -70,8 +70,8 @@ static int vk_for_portable(unsigned int code, int *extended) {
     case PK_CONTROL_RIGHT: *extended = 1; return VK_RCONTROL;
     case PK_ALT_LEFT: return VK_LMENU;
     case PK_ALT_RIGHT: *extended = 1; return VK_RMENU;
-    case PK_META_LEFT: return VK_LWIN;
-    case PK_META_RIGHT: return VK_RWIN;
+    case PK_META_LEFT: *extended = 1; return VK_LWIN;
+    case PK_META_RIGHT: *extended = 1; return VK_RWIN;
     case PK_ENTER: return VK_RETURN;
     case PK_SPACE: return VK_SPACE;
     case PK_TAB: return VK_TAB;
@@ -292,15 +292,25 @@ int native_key_event(unsigned int key_code, int down, unsigned int modifiers) {
   (void)modifiers;
   int extended = 0;
   int vk = vk_for_portable(key_code, &extended);
-  if (!vk) return -1;
+  WORD scan;
   INPUT in;
+  if (!vk) return -1;
   memset(&in, 0, sizeof(in));
   in.type = INPUT_KEYBOARD;
-  in.ki.wVk = 0;
-  in.ki.wScan = (WORD)MapVirtualKeyA((UINT)vk, MAPVK_VK_TO_VSC);
-  in.ki.dwFlags = KEYEVENTF_SCANCODE;
-  if (extended) in.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
-  if (!down) in.ki.dwFlags |= KEYEVENTF_KEYUP;
+  scan = (WORD)MapVirtualKeyA((UINT)vk, MAPVK_VK_TO_VSC);
+  /* Make code 0 is not a key. i8042 and I2C laptop keyboards treat it as a
+     controller error and can stop scanning across reboot. */
+  if (scan == 0) {
+    in.ki.wVk = (WORD)vk;
+    in.ki.wScan = 0;
+    in.ki.dwFlags = down ? 0 : KEYEVENTF_KEYUP;
+  } else {
+    in.ki.wVk = 0;
+    in.ki.wScan = scan;
+    in.ki.dwFlags = KEYEVENTF_SCANCODE;
+    if (extended) in.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+    if (!down) in.ki.dwFlags |= KEYEVENTF_KEYUP;
+  }
   return SendInput(1, &in, sizeof(INPUT)) == 1 ? 0 : -1;
 }
 
@@ -381,7 +391,9 @@ static LRESULT CALLBACK ll_keyboard(int ncode, WPARAM wparam, LPARAM lparam) {
   if (ncode == HC_ACTION && g_capture_active) {
     KBDLLHOOKSTRUCT *info = (KBDLLHOOKSTRUCT *)lparam;
     int down = (wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN);
-    unsigned int pk = portable_from_vk((int)info->vkCode);
+    unsigned int pk;
+    if (win_injected(info)) return CallNextHookEx(g_kb_hook, ncode, wparam, lparam);
+    pk = portable_from_vk((int)info->vkCode);
     if (pk == PK_CONTROL_LEFT || pk == PK_CONTROL_RIGHT) {
       if (down) g_win_mods |= 1; else g_win_mods &= ~1u;
     } else if (pk == PK_ALT_LEFT || pk == PK_ALT_RIGHT) {
@@ -491,7 +503,6 @@ static DWORD WINAPI hook_thread_main(LPVOID param) {
   PeekMessageA(&msg, NULL, WM_USER, WM_USER, PM_NOREMOVE);
   if (g_hook_ready) SetEvent(g_hook_ready);
   while (GetMessageA(&msg, NULL, 0, 0) > 0) {
-    TranslateMessage(&msg);
     DispatchMessageA(&msg);
   }
   g_hotkey_hwnd = NULL;

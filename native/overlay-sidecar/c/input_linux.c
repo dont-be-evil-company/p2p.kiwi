@@ -877,6 +877,34 @@ void native_keyboard_capture_stop(void) {
   g_cap_head = g_cap_tail = 0;
 }
 
+static int g_last_move_set;
+static int g_last_move_x;
+static int g_last_move_y;
+
+/* One pixel inside every edge. The outermost pixel is Mutter's barrier, and
+   warping onto it stalls the screencast until injection stops. */
+static void inset_capture_point(double *px, double *py, int x, int y, int w, int h) {
+  if (w > 2) {
+    double min_x = (double)x + 1.0;
+    double max_x = (double)(x + w - 1) - 1.0;
+    if (*px < min_x) *px = min_x;
+    if (*px > max_x) *px = max_x;
+  }
+  if (h > 2) {
+    double min_y = (double)y + 1.0;
+    double max_y = (double)(y + h - 1) - 1.0;
+    if (*py < min_y) *py = min_y;
+    if (*py > max_y) *py = max_y;
+  }
+}
+
+/* uinput's absolute range is -32768..32767. Stay one count inside both ends. */
+static int uinput_axis(double n) {
+  if (n < 0) n = 0;
+  if (n > 1) n = 1;
+  return -32767 + (int)(n * (double)(32766 - (-32767)));
+}
+
 int native_pointer_move_for_source(const NativeSource *source, double nx, double ny) {
   NativeSource local;
   int mx = 0;
@@ -897,14 +925,13 @@ int native_pointer_move_for_source(const NativeSource *source, double nx, double
   if (ny < 0) ny = 0;
   if (ny > 1) ny = 1;
   if (g_wayland && (!source || (!source->window_share && !source->has_capture))) {
-    int ax = -32768 + (int)(nx * (32767 - (-32768)));
-    int ay = -32768 + (int)(ny * (32767 - (-32768)));
-    return native_pointer_move((double)ax, (double)ay);
+    return native_pointer_move((double)uinput_axis(nx), (double)uinput_axis(ny));
   }
   if (source) native_display_rect(&local, &mx, &my, &mw, &mh);
   native_refresh_capture(&local, mx, my, mw, mh);
   captured = overlay_capture_global(&local, mx, my, mw, mh, &x, &y, &w, &h);
   normalized_to_rect(nx, ny, x, y, w, h, &px, &py);
+  inset_capture_point(&px, &py, x, y, w, h);
   if (g_wayland) {
     /* Full-screen shares still span the uinput desktop. A window share is a
        fraction of the shared monitor inside that same range. */
@@ -920,22 +947,31 @@ int native_pointer_move_for_source(const NativeSource *source, double nx, double
       if (fy < 0) fy = 0;
       if (fy > 1) fy = 1;
     }
-    ax = -32768 + (int)(fx * (32767 - (-32768)));
-    ay = -32768 + (int)(fy * (32767 - (-32768)));
+    ax = uinput_axis(fx);
+    ay = uinput_axis(fy);
     return native_pointer_move((double)ax, (double)ay);
   }
   return native_pointer_move(px, py);
 }
 
 int native_pointer_move(double x, double y) {
+  int ix = (int)x;
+  int iy = (int)y;
+  int moved = 0;
+  if (g_last_move_set && g_last_move_x == ix && g_last_move_y == iy) return 0;
   if (g_wayland) {
-    if (emit_uinput(EV_ABS, ABS_X, (int)x) != 0) return -1;
-    if (emit_uinput(EV_ABS, ABS_Y, (int)y) != 0) return -1;
-    return emit_uinput(EV_SYN, SYN_REPORT, 0);
+    if (emit_uinput(EV_ABS, ABS_X, ix) != 0) return -1;
+    if (emit_uinput(EV_ABS, ABS_Y, iy) != 0) return -1;
+    moved = emit_uinput(EV_SYN, SYN_REPORT, 0);
+    if (moved != 0) return moved;
+  } else {
+    if (!g_dpy || !g_xtest) return -1;
+    XTestFakeMotionEvent(g_dpy, -1, ix, iy, CurrentTime);
+    XFlush(g_dpy);
   }
-  if (!g_dpy || !g_xtest) return -1;
-  XTestFakeMotionEvent(g_dpy, -1, (int)x, (int)y, CurrentTime);
-  XFlush(g_dpy);
+  g_last_move_set = 1;
+  g_last_move_x = ix;
+  g_last_move_y = iy;
   return 0;
 }
 
@@ -995,6 +1031,7 @@ int native_key_event(unsigned int key_code, int down, unsigned int modifiers) {
 }
 
 void native_input_activate_injection(void) {
+  g_last_move_set = 0;
   if (!session_is_wayland() || g_wayland || !g_dpy || !g_xtest) return;
   Window root = DefaultRootWindow(g_dpy);
   Window child = 0;

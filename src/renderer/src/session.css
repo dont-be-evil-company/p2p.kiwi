@@ -144,6 +144,20 @@
   pointer-events: none;
 }
 
+.session-stage.chrome-quiet.control-fullscreen .session-chrome {
+  opacity: 1;
+  pointer-events: none;
+}
+
+.session-stage.control-fullscreen .session-status-line,
+.session-stage.control-fullscreen .session-dock > :not(.dock-btn-fullscreen) {
+  display: none;
+}
+
+.session-stage.control-fullscreen .dock-btn-fullscreen {
+  pointer-events: auto;
+}
+
 .peer {
   position: relative;
   flex: none;

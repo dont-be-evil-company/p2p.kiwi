@@ -1366,8 +1366,9 @@ export class Room {
         })
         return 'blocked'
       }
-      this.stopStream(this.pendingDisplayStream)
+      const previousPending = this.pendingDisplayStream
       this.pendingDisplayStream = captured
+      this.stopStream(previousPending === captured ? null : previousPending)
       const vote = startVote({
         voteId: getUUIDv4(),
         kind: 'presenter',
@@ -2953,13 +2954,18 @@ export class Room {
 
   private async becomePresenter(): Promise<void> {
     const stream = this.pendingDisplayStream
-    this.pendingDisplayStream = null
     if (!stream) return
     const track = stream.getVideoTracks()[0]
-    if (!track) return
+    if (!track) {
+      this.pendingDisplayStream = null
+      this.stopStream(stream)
+      return
+    }
     await this.stopScreenRecording()
-    this.stopStream(this.displayStream)
+    const previous = this.displayStream === stream ? null : this.displayStream
     this.displayStream = stream
+    this.pendingDisplayStream = null
+    this.stopStream(previous)
     this.displayStreamActive = true
     this.bindDisplayEnded(stream)
     this.presenterId = this.localPeerId
@@ -4044,6 +4050,7 @@ export class Room {
         this.displayStreamActive = false
         this.broadcastDisplayState()
         void this.revokeAllRemoteControl('sharing-stopped')
+        this.releaseDisplayAwake()
       })
     }
   }
@@ -4167,9 +4174,21 @@ export class Room {
     })
   }
 
+  private displayCaptureLive(): boolean {
+    const live = (stream: MediaStream | null): boolean =>
+      Boolean(stream?.getVideoTracks().some((track) => track.readyState === 'live'))
+    return live(this.displayStream) || live(this.pendingDisplayStream)
+  }
+
+  private releaseDisplayAwake(): void {
+    if (this.displayCaptureLive()) return
+    void window.KiwiApi?.setShareDisplaySurface?.('', 0, 0)
+  }
+
   private stopStream(stream: MediaStream | null): void {
     if (!stream) return
     for (const track of stream.getTracks()) track.stop()
+    this.releaseDisplayAwake()
   }
 
   private async teardown(quiet: boolean): Promise<void> {

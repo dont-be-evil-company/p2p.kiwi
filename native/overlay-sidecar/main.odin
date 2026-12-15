@@ -332,6 +332,10 @@ handle_remote_control :: proc(session: ^Session, env: Envelope) {
 		_ = send_env(session, "capabilities", env.request_id, make_capabilities_payload(session.caps))
 	case "keyboard-capture-arm":
 		if reject_stale_emergency_arm(session, env, payload_obj) do return
+		if session.input.armed {
+			_ = send_env(session, "error", env.request_id, make_error_payload("injecting", "keyboard capture is not available while injecting"))
+			return
+		}
 		if native_keyboard_capture_start() == 0 {
 			_ = send_env(session, "error", env.request_id, make_error_payload("not-armed", "keyboard capture is not available"))
 			return

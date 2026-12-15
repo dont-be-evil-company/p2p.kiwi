@@ -3,8 +3,10 @@
 	import CodeBlock from '#lib/CodeBlock.svelte';
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
-	import { redirect } from '@sveltejs/kit';
 	import { resolve } from '$app/paths';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+
 	const installSystems = [
 		{
 			name: 'Linux',
@@ -15,7 +17,7 @@
 			value: 'archlinux'
 		},
 		{
-			name: 'MacOS',
+			name: 'macOS',
 			value: 'macos'
 		},
 		{
@@ -27,64 +29,88 @@
 			value: 'manual'
 		}
 	] as const;
+
 	type InstallSystem = (typeof installSystems)[number]['value'];
-	let installSystem: InstallSystem = 'linux';
+
+	let installSystem: InstallSystem | null = $state(null);
+	let form: HTMLFormElement | undefined = $state(undefined);
+
 	const isValidInstallSystem = (value: string): value is InstallSystem => {
 		return installSystems.some((system) => system.value === value);
 	};
-	let form: HTMLFormElement | undefined = undefined;
+
+	const detectInstallSystem = (): InstallSystem => {
+		if (!browser) return 'manual';
+
+		const userAgent = navigator.userAgent.toLowerCase();
+		const platform = navigator.platform.toLowerCase();
+
+		const isMobile =
+			/android|iphone|ipad|ipod/.test(userAgent) ||
+			(platform === 'macintel' && navigator.maxTouchPoints > 1);
+
+		if (isMobile) {
+			return 'manual';
+		}
+
+		if (platform.includes('win') || userAgent.includes('windows')) {
+			return 'windows';
+		}
+
+		if (platform.includes('mac') || userAgent.includes('macintosh')) {
+			return 'macos';
+		}
+
+		if (platform.includes('linux') || userAgent.includes('linux')) {
+			return 'linux';
+		}
+
+		return 'manual';
+	};
+
+	const changeSystem = (sys: string) => {
+		if (!browser || !isValidInstallSystem(sys)) return;
+
+		installSystem = sys;
+
+		const url = new URL(window.location.href);
+
+		if (url.searchParams.get('type') === sys) return;
+
+		url.searchParams.set('type', sys);
+
+		void goto(url, {
+			shallow: true,
+			replace: true,
+			state: page.state
+		});
+	};
+
 	const onInstallSystemChange = () => {
 		if (!browser || !form) return;
-		const formData = new FormData(form);
-		const typeParam = formData.get('type');
-		if (typeParam && typeof typeParam === 'string' && isValidInstallSystem(typeParam)) {
-			installSystem = typeParam;
-			const url = new URL(window.location.href);
-			url.searchParams.set('type', typeParam);
-			window.history.replaceState({}, '', url.toString());
+
+		const typeParam = new FormData(form).get('type');
+
+		if (typeof typeParam === 'string') {
+			changeSystem(typeParam);
 		}
 	};
-	const changeSystem = (sys: string) => {
-		if (!browser || !form) return;
-		if (isValidInstallSystem(sys)) {
-			installSystem = sys as InstallSystem;
-			console.log('installSystem changed to:', installSystem);
-			const url = new URL(window.location.href);
-			url.searchParams.set('type', sys);
-			window.history.replaceState({}, '', url.toString());
-		}
-	};
+
 	const onMountInstallSystemDetect = () => {
 		if (!browser) return;
-		let sys = 'linux';
-		const userAgent = navigator.userAgent.toLowerCase();
-		if (!window.location.search.includes('type')) {
-			if (userAgent.includes('win')) {
-				sys = 'windows';
-			} else if (userAgent.includes('mac')) {
-				sys = 'macos';
-			} else if (userAgent.includes('linux')) {
-				sys = 'linux';
-			}
+
+		const url = new URL(window.location.href);
+		const typeParam = url.searchParams.get('type');
+
+		if (typeParam && isValidInstallSystem(typeParam)) {
+			changeSystem(typeParam);
+			return;
 		}
-		changeSystem(sys);
+
+		changeSystem(detectInstallSystem());
 	};
-	onMount(() => {
-		if (!browser) return;
-		const urlParams = new URLSearchParams(window.location.search);
-		const typeParam = urlParams.get('type');
-		if (typeParam && !installSystems.some((system) => system.value === typeParam)) {
-			onMountInstallSystemDetect();
-		}
-		if (typeParam && typeof typeParam === 'string' && isValidInstallSystem(typeParam)) {
-			installSystem = typeParam;
-		} else {
-			onMountInstallSystemDetect();
-		}
-		if (!typeParam) {
-			onMountInstallSystemDetect();
-		}
-	});
+
+	onMount(onMountInstallSystemDetect);
 </script>
 
 <HeadComponent

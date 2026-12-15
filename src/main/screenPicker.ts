@@ -1,5 +1,6 @@
 import { BrowserWindow, desktopCapturer, ipcMain, screen, session } from 'electron'
 import type { DesktopCapturerSource, NativeImage } from 'electron'
+import { setHostAwake } from './hostAwake'
 import type { OverlaySource } from './sidecar/protocol'
 
 const isWayland =
@@ -239,6 +240,7 @@ export const installDisplayMediaHandler = (getMainWindow: () => BrowserWindow): 
           name: WAYLAND_VIDEO_SOURCE.name,
           display_id: String(screen.getPrimaryDisplay().id),
         } as DesktopCapturerSource)
+        setHostAwake('share', true)
         respond({ video: WAYLAND_VIDEO_SOURCE })
         return
       }
@@ -257,6 +259,7 @@ export const installDisplayMediaHandler = (getMainWindow: () => BrowserWindow): 
         return
       }
       rememberShareSource(selected)
+      setHostAwake('share', true)
       respond({ video: selected })
     } catch (err) {
       console.error('display media request failed', err)

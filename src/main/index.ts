@@ -146,8 +146,10 @@ if (!hasSingleInstanceLock) {
         sandbox: false,
         contextIsolation: true,
         nodeIntegration: true,
+        backgroundThrottling: false,
       },
     })
+    win.webContents.setBackgroundThrottling(false)
     MAIN_WINDOW = win
 
     mainWindowState.track(win)
