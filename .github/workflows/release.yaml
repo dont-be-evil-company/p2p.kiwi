@@ -272,8 +272,8 @@ jobs:
         with:
           name: arch
           path: |
-            dist/p2p-kiwi-bin_x86_64.pkg.tar.zst
-            dist/p2p-kiwi-bin_aarch64.pkg.tar.zst
+            dist/p2p-kiwi_x86_64.pkg.tar.zst
+            dist/p2p-kiwi_aarch64.pkg.tar.zst
           if-no-files-found: error
   publish-release:
     name: Publish GitHub Release
