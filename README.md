@@ -35,7 +35,7 @@ That is not a signaling server for chat or media keys.
 
 Grab the latest release from the [GitHub releases page](https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest).
 
-## Install via Arch Linux `AUR`
+## Install on Arch Linux
 
 ```sh
 paru -S p2p-kiwi-bin`

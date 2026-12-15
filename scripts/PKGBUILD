@@ -2,7 +2,7 @@
 # AUR package. CI updates pkgver and checksums. The package installs the
 # release AppImage behind a user-writable launcher so the app can update itself.
 
-pkgname=p2p-kiwi-bin
+pkgname=p2p-kiwi
 _pkgname=p2p-kiwi
 pkgver=0.0.0 # CI will take care
 pkgrel=1
@@ -23,7 +23,7 @@ depends=(
   'xdg-utils'
 )
 provides=("$_pkgname")
-conflicts=("$_pkgname")
+conflicts=("$_pkgname", "p2p-kiwi-bin")
 options=('!strip' '!debug')
 source=(
   "arch-launcher.sh::https://raw.githubusercontent.com/dont-be-evil-company/p2p.kiwi/v${pkgver}/build/linux/arch-launcher.sh"

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-PKGNAME="p2p-kiwi-bin"
+PKGNAME="p2p-kiwi"
 BIN_NAME="p2p-kiwi"
 PKGREL="${PKGREL:-1}"
 PKGDEST="${PKGDEST:-$ROOT/dist}"

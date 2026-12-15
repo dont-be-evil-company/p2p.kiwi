@@ -12,7 +12,7 @@
 		},
 		{
 			name: 'Arch Linux',
-			value: 'aur'
+			value: 'archlinux'
 		},
 		{
 			name: 'MacOS',
@@ -44,17 +44,45 @@
 			window.history.replaceState({}, '', url.toString());
 		}
 	};
+	const changeSystem = (sys: string) => {
+		if (!browser || !form) return;
+		if (isValidInstallSystem(sys)) {
+			installSystem = sys as InstallSystem;
+			console.log('installSystem changed to:', installSystem);
+			const url = new URL(window.location.href);
+			url.searchParams.set('type', sys);
+			window.history.replaceState({}, '', url.toString());
+		}
+	};
+	const onMountInstallSystemDetect = () => {
+		if (!browser) return;
+		let sys = 'linux';
+		const userAgent = navigator.userAgent.toLowerCase();
+		if (!window.location.search.includes('type')) {
+			if (userAgent.includes('win')) {
+				sys = 'windows';
+			} else if (userAgent.includes('mac')) {
+				sys = 'macos';
+			} else if (userAgent.includes('linux')) {
+				sys = 'linux';
+			}
+		}
+		changeSystem(sys);
+	};
 	onMount(() => {
 		if (!browser) return;
 		const urlParams = new URLSearchParams(window.location.search);
 		const typeParam = urlParams.get('type');
 		if (typeParam && !installSystems.some((system) => system.value === typeParam)) {
-			redirect(302, '/install?type=unix');
+			onMountInstallSystemDetect();
 		}
 		if (typeParam && typeof typeParam === 'string' && isValidInstallSystem(typeParam)) {
 			installSystem = typeParam;
 		} else {
-			installSystem = 'linux';
+			onMountInstallSystemDetect();
+		}
+		if (!typeParam) {
+			onMountInstallSystemDetect();
 		}
 	});
 </script>
@@ -86,6 +114,16 @@
 			</form>
 			<div class={installSystem === 'linux' ? '' : 'hidden'}>
 				<p class="mb-5">Linux:</p>
+				<div role="alert" class="alert alert-warning mb-5">
+					<span class="fa fa-exclamation-triangle mr-2"></span>
+					<span
+						>Arch-Linux users, <a
+							class="link text-warning-content link"
+							href="/install?type=archlinux"
+							on:click={() => changeSystem('archlinux')}>look no further</a
+						>
+					</span>
+				</div>
 				<div class="mb-5 text-left">
 					<CodeBlock lang="sh" code={`brew install --cask p2p-kiwi`} />
 				</div>
@@ -222,18 +260,15 @@
 					>.
 				</p>
 			</div>
-			<div class={installSystem === 'aur' ? '' : 'hidden'}>
-				<p class="mb-5">
-					Install the Arch package. It keeps itself up to date, and a newer package still replaces
-					an older copy.
-				</p>
+			<div class={installSystem === 'archlinux' ? '' : 'hidden'}>
+				<p class="mb-5">amd64:</p>
 				<div class="mb-5 text-left">
 					<CodeBlock
 						lang="sh"
 						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi-bin_x86_64.pkg.tar.zst`}
 					/>
 				</div>
-				<p class="mb-5">aarch64:</p>
+				<p class="mb-5">arm64:</p>
 				<div class="mb-5 text-left">
 					<CodeBlock
 						lang="sh"
@@ -242,18 +277,14 @@
 				</div>
 				<div role="alert" class="alert alert-info mb-5">
 					<span class="fa-solid fa-circle-info mr-2"></span>
-					<span>This package installs the udev rules remote control needs and updates itself.</span>
+					<span>This package installs the udev rules for remote control and updates itself.</span>
 				</div>
 				<p class="mb-5">
 					The separate <a
 						class="link link-info link-external"
-						href="https://aur.archlinux.org/packages/p2p-kiwi-bin">AUR package</a
-					>
-					is not published by us. Installing that one does not use this updater.
+						href="https://aur.archlinux.org/packages/p2p-kiwi-bin">p2p-kiwi-bin</a
+					> AUR package is not published by us. Install only if you trust the maintainer.
 				</p>
-				<div class="text-left">
-					<CodeBlock lang="sh" code={`yay -S p2p-kiwi-bin`} />
-				</div>
 			</div>
 			<p>
 				<a href="/"><button class="btn btn-primary mt-8">Back home</button></a>
