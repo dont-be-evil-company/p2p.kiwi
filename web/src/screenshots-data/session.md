@@ -5,7 +5,7 @@ excerpt: |
 description: |
   Session UI with controls, E2EE information and controls to manage the session.
 order: 3
-uri: session.png
+uri: session.webp
 ---
 
 Session UI with controls, E2EE information and controls to manage the session.
