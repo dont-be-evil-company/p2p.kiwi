@@ -23,8 +23,8 @@ const en = {
   language: 'Language',
   language_description:
     'Choose your preferred language (after changing the language, you need to restart the app)',
-  minimize_to_tray: 'Minimize to tray',
-  minimize_to_tray_description: 'Closing the window keeps p2p.kiwi running in the tray.',
+  minimize_on_close: 'Minimize on close',
+  minimize_on_close_description: 'Closing the window keeps p2p.kiwi running in the tray.',
   media: 'Media',
   microphone_active: 'Microphone active',
   microphone_inactive: 'Microphone inactive',

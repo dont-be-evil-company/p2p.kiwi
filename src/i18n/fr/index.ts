@@ -23,8 +23,8 @@ const fr = {
   language: 'Langue',
   language_description:
     "Choisissez votre langue préférée (après avoir changé la langue, vous devez redémarrer l'application)",
-  minimize_to_tray: 'Réduire dans la barre',
-  minimize_to_tray_description: 'Fermer la fenêtre laisse p2p.kiwi ouvert dans la barre.',
+  minimize_on_close: 'Réduire à la fermeture',
+  minimize_on_close_description: 'Fermer la fenêtre laisse p2p.kiwi ouvert dans la barre.',
   media: 'Médias',
   microphone_active: 'Microphone actif',
   microphone_inactive: 'Microphone inactif',

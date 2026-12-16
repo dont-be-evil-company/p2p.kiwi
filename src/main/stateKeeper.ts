@@ -26,7 +26,7 @@ export type SettingsData = {
   bonjourEnabled: boolean
   bonjourServerUrl: string
   emergencyHotkey: EmergencyHotkey
-  minimizeToTray: boolean
+  minimizeOnClose: boolean
   sessionDockEdge: 'top' | 'bottom' | 'left' | 'right'
 }
 
@@ -45,6 +45,24 @@ type WindowState = {
 
 type WindowStateKeeper = WindowState & {
   track: (win: Electron.BrowserWindow) => void
+}
+
+type StoredSettings = Partial<SettingsData> & {
+  minimizeToTray?: boolean
+}
+
+const readStoredSettings = (stored: unknown): SettingsData => {
+  const data: StoredSettings =
+    stored && typeof stored === 'object' ? (stored as StoredSettings) : {}
+  const { minimizeToTray: legacyMinimizeToTray, ...rest } = data
+  return {
+    ...defaultSettings,
+    ...rest,
+    minimizeOnClose:
+      typeof rest.minimizeOnClose === 'boolean'
+        ? rest.minimizeOnClose
+        : legacyMinimizeToTray === true,
+  }
 }
 
 export const defaultSettings: SettingsData = {
@@ -68,21 +86,16 @@ export const defaultSettings: SettingsData = {
   bonjourEnabled: false,
   bonjourServerUrl: 'https://bonjour.p2p.kiwi',
   emergencyHotkey: DEFAULT_EMERGENCY_HOTKEY,
-  minimizeToTray: false,
+  minimizeOnClose: false,
   sessionDockEdge: 'bottom',
 }
 
 export const settingsKeeper = async (): Promise<Settings> => {
   const hasSettings = await settings.has('settings')
   if (hasSettings) {
-    const data = (await settings.get('settings')) as unknown as SettingsData
+    const data = await settings.get('settings')
     return {
-      get: (): SettingsData => {
-        return {
-          ...defaultSettings,
-          ...data,
-        }
-      },
+      get: (): SettingsData => readStoredSettings(data),
       set: (data: SettingsData) => settings.set('settings', data),
     }
   }

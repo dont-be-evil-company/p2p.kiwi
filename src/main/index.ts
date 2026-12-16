@@ -30,7 +30,7 @@ if (!hasSingleInstanceLock) {
   let MAIN_WINDOW: BrowserWindow | null = null
   let rendererReady = false
   let pendingKiwiUrl: string | null = null
-  let minimizeToTray = false
+  let minimizeOnClose = false
   let quitting = false
   let trayStatus: TrayStatus = defaultTrayStatus()
   let tray: { refresh: () => void; destroy: () => void } | null = null
@@ -67,8 +67,8 @@ if (!hasSingleInstanceLock) {
   }
 
   const applyTray = (enabled: boolean): void => {
-    const wasEnabled = minimizeToTray
-    minimizeToTray = enabled
+    const wasEnabled = minimizeOnClose
+    minimizeOnClose = enabled
     if (enabled) {
       if (!tray) {
         tray = createTray({
@@ -136,6 +136,8 @@ if (!hasSingleInstanceLock) {
       height: mainWindowState.height,
       minWidth: 400,
       minHeight: 200,
+      minimizable: false,
+      maximizable: true,
       x: mainWindowState.x,
       y: mainWindowState.y,
       show: false,
@@ -165,7 +167,7 @@ if (!hasSingleInstanceLock) {
     })
 
     win.on('close', (event) => {
-      if (!quitting && minimizeToTray) {
+      if (!quitting && minimizeOnClose) {
         event.preventDefault()
         win.hide()
         return
@@ -222,8 +224,8 @@ if (!hasSingleInstanceLock) {
     if (coldStartUrl) pendingKiwiUrl = coldStartUrl
 
     await createWindow()
-    applyTray(Boolean(prefs.minimizeToTray))
-    onSettingsSaved((next) => applyTray(Boolean(next.minimizeToTray)))
+    applyTray(Boolean(prefs.minimizeOnClose))
+    onSettingsSaved((next) => applyTray(Boolean(next.minimizeOnClose)))
     initUpdater(() => (MAIN_WINDOW && !MAIN_WINDOW.isDestroyed() ? MAIN_WINDOW : null))
     if (MAIN_WINDOW) bonjourClient.attachWindow(MAIN_WINDOW)
     if (prefs.bonjourEnabled) await bonjourClient.configured(prefs.bonjourServerUrl)
@@ -235,7 +237,7 @@ if (!hasSingleInstanceLock) {
   })
 
   app.on('window-all-closed', () => {
-    if (minimizeToTray) return
+    if (minimizeOnClose) return
     if (process.platform !== 'darwin') {
       app.quit()
     }

@@ -23,8 +23,8 @@ const en = {
   language: 'Sprache',
   language_description:
     'Wähle deine bevorzugte Sprache (nach dem Ändern der Sprache musst du die App neu starten)',
-  minimize_to_tray: 'In die Ablage minimieren',
-  minimize_to_tray_description: 'Beim Schließen bleibt p2p.kiwi in der Ablage geöffnet.',
+  minimize_on_close: 'Beim Schließen minimieren',
+  minimize_on_close_description: 'Beim Schließen bleibt p2p.kiwi in der Ablage geöffnet.',
   media: 'Media',
   microphone_active: 'Mikrofon aktiv',
   microphone_inactive: 'Mikrofon inaktiv',

@@ -23,8 +23,8 @@ const pt_br = {
   language: 'Idioma',
   language_description:
     'Escolha seu idioma de preferência (depois de mudar o idioma, é necessário reiniciar o aplicativo)',
-  minimize_to_tray: 'Minimizar para a bandeja',
-  minimize_to_tray_description: 'Fechar a janela mantém o p2p.kiwi na bandeja.',
+  minimize_on_close: 'Minimizar ao fechar',
+  minimize_on_close_description: 'Fechar a janela mantém o p2p.kiwi na bandeja.',
   media: 'Mídia',
   microphone_active: 'Microfone ligado',
   microphone_inactive: 'Microfone desligado',
