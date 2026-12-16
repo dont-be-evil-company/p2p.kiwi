@@ -151,6 +151,28 @@ describe('OverlayBridge', () => {
     expect(mid?.content?.cursors?.[0]?.pingScale ?? 1).toBe(1)
   })
 
+  it('removes a cursor from the next overlay update', async () => {
+    const sidecar = fakeSidecar()
+    const bridge = new OverlayBridge(sidecar)
+    await bridge.toggle(true)
+    await bridge.updateCursor({
+      id: 'a',
+      name: 'A',
+      foregroundColor: '#1a1a1a',
+      backgroundColor: '#fff',
+      x: 0.2,
+      y: 0.3,
+    })
+    await vi.advanceTimersByTimeAsync(20)
+    await bridge.removeCursor('a')
+    await vi.advanceTimersByTimeAsync(20)
+    const updates = vi.mocked(sidecar.updateOverlay).mock.calls
+    const last = updates[updates.length - 1]?.[0] as {
+      content?: { cursors?: Array<{ peerId?: string }> }
+    }
+    expect(last?.content?.cursors ?? []).toEqual([])
+  })
+
   it('does not draw cursors for a window share', async () => {
     const sidecar = fakeSidecar()
     const bridge = new OverlayBridge(sidecar)

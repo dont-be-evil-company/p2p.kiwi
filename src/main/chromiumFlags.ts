@@ -27,13 +27,15 @@ const switchValue = (arg: string): string => {
 
 const MDNS_HIDE_FEATURE = 'WebRtcHideLocalIpsWithMdns'
 
-const WINDOWS_DISABLE_FEATURES = [MDNS_HIDE_FEATURE, 'CalculateNativeWinOcclusion']
-
 export const applyChromiumFlags = (): void => {
   if (process.platform === 'win32') {
+    // Keep the renderer running while the window is minimized or covered.
+    // Leave CalculateNativeWinOcclusion enabled: turning it off makes Windows
+    // hit-test transformed layers at their layout box, so the centered request
+    // card only receives clicks on its right edge.
     app.commandLine.appendSwitch('disable-renderer-backgrounding')
     app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
-    app.commandLine.appendSwitch('disable-features', WINDOWS_DISABLE_FEATURES.join(','))
+    app.commandLine.appendSwitch('disable-features', MDNS_HIDE_FEATURE)
     return
   }
   if (!isLinux) {

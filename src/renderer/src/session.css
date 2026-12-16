@@ -636,13 +636,6 @@ button.menu-row:hover {
   animation: session-pulse 1.4s ease-in-out infinite;
 }
 
-.dock-label {
-  width: auto;
-  padding: 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-}
-
 .dock-mic {
   width: 22px;
   height: 18px;

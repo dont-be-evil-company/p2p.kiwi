@@ -252,6 +252,7 @@ export class Room {
   }
   private iceGraceTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private voteTimer: ReturnType<typeof setTimeout> | null = null
+  private emergencyNoticeTimer: ReturnType<typeof setTimeout> | null = null
   private cooldownUntil = 0
   private closing = new Set<string>()
   private quietClose = false
@@ -526,6 +527,27 @@ export class Room {
     }
   }
 
+  private showEmergencyNotice(): void {
+    this.emergencyStopMessage = 'Remote control disabled by host hotkey'
+    if (this.emergencyNoticeTimer) clearTimeout(this.emergencyNoticeTimer)
+    this.emergencyNoticeTimer = setTimeout(() => {
+      this.emergencyNoticeTimer = null
+      this.emergencyStopMessage = null
+    }, 5000)
+  }
+
+  private clearEmergencyNotice(): void {
+    if (this.emergencyNoticeTimer) clearTimeout(this.emergencyNoticeTimer)
+    this.emergencyNoticeTimer = null
+    this.emergencyStopMessage = null
+  }
+
+  /** Drop every virtual cursor. Safe after this client is no longer the presenter. */
+  private clearVirtualCursors(): void {
+    this.cursorsEnabled = false
+    void window.KiwiApi.toggleRemoteCursors?.(false)
+  }
+
   ToggleRemoteCursors(enabled: boolean): boolean {
     if (!this.isPresenter) return false
     const blocked = enabled && this.windowShare
@@ -586,6 +608,7 @@ export class Room {
   }
 
   UpdateRemoteCursor(cursorData: RemoteCursorData): void {
+    if (this.localRemoteGrant?.mouse) return
     this.broadcast({
       t: 'cursor',
       v: PROTOCOL_VERSION,
@@ -621,7 +644,7 @@ export class Room {
     ) {
       return
     }
-    if (!this.crypto?.leafOf(peerId)) return
+    if (this.crypto?.leafOf(peerId) === undefined) return
     const fingerprint = this.seenFingerprints.get(peerId)
     if (!fingerprint) return
     const applied: RemoteControlGrant = this.windowShare
@@ -629,7 +652,7 @@ export class Room {
       : grant
     if (!applied.mouse && !applied.keyboard) return
     const grantId = toBase64Url(crypto.getRandomValues(new Uint8Array(16)))
-    this.emergencyStopMessage = null
+    this.clearEmergencyNotice()
     this.remoteControl = grantRemoteControlState(this.remoteControl, peerId, applied, {
       grantId,
       roomId: this.invite.roomId,
@@ -659,6 +682,7 @@ export class Room {
       mouse: state.mouse,
       keyboard: state.keyboard,
     })
+    if (state.mouse) window.KiwiApi.removeRemoteCursor?.(peerId)
     await this.syncSidecarArm()
   }
 
@@ -817,7 +841,7 @@ export class Room {
     this.emergencyHotkeyLabel = formatEmergencyHotkey(
       this.userSettings.emergencyHotkey ?? DEFAULT_EMERGENCY_HOTKEY,
     )
-    this.emergencyStopMessage = null
+    this.clearEmergencyNotice()
     this.remoteControl = {}
     this.bindRemoteControlIpc()
     this.remoteControlCaps = (await window.KiwiApi.remoteControl?.getCapabilities?.()) ?? null
@@ -2961,6 +2985,7 @@ export class Room {
       this.stopStream(stream)
       return
     }
+    this.clearVirtualCursors()
     await this.stopScreenRecording()
     const previous = this.displayStream === stream ? null : this.displayStream
     this.displayStream = stream
@@ -2996,7 +3021,7 @@ export class Room {
   }
 
   private async stopPresenting(): Promise<void> {
-    this.ToggleRemoteCursors(false)
+    this.clearVirtualCursors()
     for (const link of this.links.values()) {
       await link.setDisplayTrack(null, null)
     }
@@ -3025,6 +3050,10 @@ export class Room {
 
   private onCursor(msg: Extract<ControlMessage, { t: 'cursor' }>): void {
     if (!this.isPresenter || !this.cursorsEnabled) return
+    if (this.remoteControl[msg.id]?.mouse) {
+      window.KiwiApi.removeRemoteCursor?.(msg.id)
+      return
+    }
     window.KiwiApi.updateRemoteCursor({
       id: msg.id,
       name: msg.name,
@@ -3701,7 +3730,7 @@ export class Room {
         linkId: msg.linkId,
       },
     }
-    this.emergencyStopMessage = null
+    this.clearEmergencyNotice()
   }
 
   private onRemoteControlStatus(
@@ -3744,9 +3773,7 @@ export class Room {
         linkId: '',
       },
     }
-    if (msg.reason === 'emergency') {
-      this.emergencyStopMessage = 'Remote control disabled by host hotkey'
-    }
+    if (msg.reason === 'emergency') this.showEmergencyNotice()
   }
 
   private async syncSidecarArm(): Promise<void> {
@@ -3776,7 +3803,7 @@ export class Room {
     const emergency = window.KiwiApi.remoteControl?.onEmergencyDisabled?.((event) => {
       if (!this.isPresenter) return
       debugLog.info('room', 'remote control emergency', { reason: event.reason })
-      this.emergencyStopMessage = 'Remote control disabled by host hotkey'
+      this.showEmergencyNotice()
       void this.revokeAllRemoteControl('emergency')
     })
     const status = window.KiwiApi.remoteControl?.onStatusChanged?.((event) => {
@@ -4235,7 +4262,7 @@ export class Room {
     this.remoteScreenActive = false
     this.remoteDisplayActive = null
     this.presentCapturePending = false
-    this.cursorsEnabled = false
+    this.clearVirtualCursors()
     this.remoteControl = {}
     this.inboundRemoteSeq = {}
     this.pressedRemoteKeys.clear()
@@ -4243,7 +4270,7 @@ export class Room {
     this.outboundActionQueue.reset()
     this.outboundButtonQueue.reset()
     this.inboundActionQueue.reset()
-    this.emergencyStopMessage = null
+    this.clearEmergencyNotice()
     void window.KiwiApi.remoteControl?.disarm?.()
     this.peers = []
     this.handshakeKey = null

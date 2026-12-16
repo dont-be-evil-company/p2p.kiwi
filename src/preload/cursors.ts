@@ -83,3 +83,10 @@ ipcRenderer.on('updateRemoteCursor', (_, data) => {
 ipcRenderer.on('remoteCursorPing', (_, cursorId) => {
   remoteCursors.find((c) => c.getId() === cursorId)?.ping()
 })
+
+ipcRenderer.on('removeRemoteCursor', (_, cursorId: string) => {
+  const index = remoteCursors.findIndex((cursor) => cursor.getId() === cursorId)
+  if (index < 0) return
+  remoteCursors[index].getRootEl().remove()
+  remoteCursors.splice(index, 1)
+})

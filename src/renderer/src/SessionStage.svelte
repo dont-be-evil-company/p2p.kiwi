@@ -588,16 +588,6 @@
     onReset()
   }
 
-  const onEndSessionClick = async (): Promise<void> => {
-    await leaveFullscreen()
-    try {
-      await room.endSession()
-    } catch (error) {
-      console.error(error)
-    }
-    onReset()
-  }
-
   const onRequestPresent = async (): Promise<void> => {
     if (room.presentCapturePending) return
     const result = await room.requestToPresent()
@@ -1384,11 +1374,6 @@
           >
             <i class="fa-solid fa-phone-slash"></i>
           </button>
-          {#if room.isCoordinator}
-            <button type="button" class="dock-btn dock-label" onclick={onEndSessionClick}>
-              {L.end_session()}
-            </button>
-          {/if}
         </div>
       </div>
     </div>

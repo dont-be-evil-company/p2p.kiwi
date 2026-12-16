@@ -179,6 +179,9 @@ export class OverlayBridge {
     this.cursors.delete(peerId)
     this.pings.delete(peerId)
     this.pingStarted.delete(peerId)
+    if (this.electronActive && this.electronWindow && !this.electronWindow.isDestroyed()) {
+      this.electronWindow.webContents.send('removeRemoteCursor', peerId)
+    }
     this.scheduleFlush()
   }
 
