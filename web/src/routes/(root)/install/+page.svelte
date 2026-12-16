@@ -291,14 +291,14 @@
 				<div class="mb-5 text-left">
 					<CodeBlock
 						lang="sh"
-						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi-bin_x86_64.pkg.tar.zst`}
+						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi_x86_64.pkg.tar.zst`}
 					/>
 				</div>
 				<p class="mb-5">arm64:</p>
 				<div class="mb-5 text-left">
 					<CodeBlock
 						lang="sh"
-						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi-bin_aarch64.pkg.tar.zst`}
+						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi_aarch64.pkg.tar.zst`}
 					/>
 				</div>
 				<div role="alert" class="alert alert-info mb-5">
