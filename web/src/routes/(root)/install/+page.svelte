@@ -247,18 +247,11 @@
 			</div>
 			<div class={installSystem === 'windows' ? '' : 'hidden'}>
 				<p class="mb-5">
-					Windows (via <a class="link link-info link-external" href={resolve('/download/windows')}
-						>Microsoft Apps Store</a
-					>):
+					Download the <a
+						class="link link-info link-external"
+						href={resolve('/download/windows/installer')}>setup.exe</a
+					> manually.
 				</p>
-				<p class="mb-5">
-					or via <a class="link link-info link-external" href="https://chocolatey.org/install"
-						>chocolatey</a
-					>:
-				</p>
-				<div class="mb-5 text-left">
-					<CodeBlock lang="powershell" code={`choco install p2p-kiwi`} />
-				</div>
 				<div role="alert" class="alert alert-warning mb-5">
 					<span class="fa fa-exclamation-triangle mr-2"></span>
 					<span
@@ -272,11 +265,27 @@
 						>, before installing.</span
 					>
 				</div>
-				<p>
-					.. or download the <a
-						class="link link-info link-external"
-						href={resolve('/download/windows/installer')}>setup.exe</a
-					> manually.
+				<p class="mb-5">
+					.. or via <a class="link link-info link-external" href="https://chocolatey.org/install"
+						>chocolatey</a
+					>:
+				</p>
+				<div class="mb-5 text-left">
+					<CodeBlock lang="powershell" code={`choco install p2p-kiwi`} />
+				</div>
+				<div role="alert" class="alert alert-warning mb-5">
+					<span class="fa fa-exclamation-triangle mr-2"></span>
+					<span
+						><strong>Microsoft Apps Store is not recommended</strong> as of now, since
+						<strong>it's really outdated</strong>
+						and Microsoft is not supportive resolving the conflicts - regarding updating the store assets
+						- we have with their team.</span
+					>
+				</div>
+				<p class="mb-5">
+					.. or via <a class="link link-info link-external" href={resolve('/download/windows')}
+						>Microsoft Apps Store</a
+					>.
 				</p>
 			</div>
 			<div class={installSystem === 'manual' ? '' : 'hidden'}>
@@ -305,7 +314,7 @@
 					<span class="fa-solid fa-circle-info mr-2"></span>
 					<span>This package installs the udev rules for remote control and updates itself.</span>
 				</div>
-				<p class="mb-5">
+				<p>
 					The separate <a
 						class="link link-info link-external"
 						href="https://aur.archlinux.org/packages/p2p-kiwi-bin">p2p-kiwi-bin</a
