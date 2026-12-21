@@ -176,6 +176,30 @@ const KiwiApi = {
   setTrayStatus: (status: TrayStatus): void => {
     ipcRenderer.send('tray:status', status)
   },
+  setTitleBarColors: async (colors: { color: string; symbolColor: string }): Promise<void> => {
+    await ipcRenderer.invoke('setTitleBarColors', colors)
+  },
+  platform: process.platform,
+  getWindowState: async (): Promise<{ maximized: boolean; closable: boolean }> => {
+    return await ipcRenderer.invoke('window:getState')
+  },
+  toggleMaximizeWindow: async (): Promise<void> => {
+    await ipcRenderer.invoke('window:toggleMaximize')
+  },
+  closeWindow: async (): Promise<void> => {
+    await ipcRenderer.invoke('window:close')
+  },
+  onWindowState: (
+    handler: (state: { maximized: boolean; closable: boolean }) => void,
+  ): (() => void) => {
+    const listener = (_event: unknown, state: { maximized: boolean; closable: boolean }): void => {
+      handler(state)
+    }
+    ipcRenderer.on('window:state', listener)
+    return () => {
+      ipcRenderer.removeListener('window:state', listener)
+    }
+  },
   onTrayAction: (
     handler: (action: 'leave' | 'toggle-microphone' | 'toggle-cursors') => void,
   ): (() => void) => {

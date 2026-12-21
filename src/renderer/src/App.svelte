@@ -11,6 +11,7 @@
   import SessionStage from './SessionStage.svelte'
   import IncomingCallNotice from './IncomingCallNotice.svelte'
   import UpdateBanner from './UpdateBanner.svelte'
+  import TitleBar from './TitleBar.svelte'
   import { appState } from './appState.svelte'
   import { debugLog } from './debugLog.svelte'
   import { getDataFromKiwiUrl } from './Utils'
@@ -112,53 +113,58 @@
   }
 </script>
 
-<div class="drawer drawer-end">
-  <input id="bonjour-drawer" type="checkbox" onchange={(evt)=>{
-    appState.bonjourVisible = (evt.target as HTMLInputElement).checked
-    }} class="drawer-toggle" checked={appState.bonjourVisible ? true : false} />
-  <div class="drawer-content" class:is-session={presenting}>
-    <UpdateBanner />
-    {#if !presenting}
-      <Navigation />
-    {/if}
-    <Toast />
-    <div class={presenting ? 'hidden' : ''}>
-      {#if appState.activeView === 'join'}
-        <Join />
-      {:else if appState.activeView === 'host'}
-        <Host />
-      {:else if appState.activeView === 'settings'}
-        <Settings />
-      {:else if appState.activeView === 'about'}
-        <About />
-      {:else if appState.activeView === 'debug'}
-        <Debug />
+<div class="app-shell">
+  {#if !presenting}
+    <TitleBar />
+  {/if}
+  <div class="drawer drawer-end">
+    <input id="bonjour-drawer" type="checkbox" onchange={(evt)=>{
+      appState.bonjourVisible = (evt.target as HTMLInputElement).checked
+      }} class="drawer-toggle" checked={appState.bonjourVisible ? true : false} />
+    <div class="drawer-content" class:is-session={presenting}>
+      <UpdateBanner />
+      {#if !presenting}
+        <Navigation />
+      {/if}
+      <Toast />
+      <div class={presenting ? 'hidden' : ''}>
+        {#if appState.activeView === 'join'}
+          <Join />
+        {:else if appState.activeView === 'host'}
+          <Host />
+        {:else if appState.activeView === 'settings'}
+          <Settings />
+        {:else if appState.activeView === 'about'}
+          <About />
+        {:else if appState.activeView === 'debug'}
+          <Debug />
+        {/if}
+      </div>
+      {#if presenting}
+        <SessionStage {room} {showInvite} title={stageTitle} onReset={() => appState.resetSession()}>
+          {#snippet barEnd()}
+            {#if appState.bonjourEnabled}
+              <button
+                type="button"
+                class="dock-btn {appState.bonjourVisible ? 'is-on' : ''}"
+                aria-label={L.bonjour()}
+                title={L.bonjour()}
+                onclick={() => (appState.bonjourVisible = !appState.bonjourVisible)}
+              >
+                <i class="fa-solid fa-address-book"></i>
+              </button>
+            {/if}
+          {/snippet}
+        </SessionStage>
       {/if}
     </div>
-    {#if presenting}
-      <SessionStage {room} {showInvite} title={stageTitle} onReset={() => appState.resetSession()}>
-        {#snippet barEnd()}
-          {#if appState.bonjourEnabled}
-            <button
-              type="button"
-              class="dock-btn {appState.bonjourVisible ? 'is-on' : ''}"
-              aria-label={L.bonjour()}
-              title={L.bonjour()}
-              onclick={() => (appState.bonjourVisible = !appState.bonjourVisible)}
-            >
-              <i class="fa-solid fa-address-book"></i>
-            </button>
-          {/if}
-        {/snippet}
-      </SessionStage>
-    {/if}
-  </div>
-  <div class="drawer-side">
-    <label for="bonjour-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
-    <div class="menu bg-base-200 min-h-full w-120 p-4">
-      {#if appState.bonjourEnabled}
-        <Bonjour />
-      {/if}
+    <div class="drawer-side">
+      <label for="bonjour-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
+      <div class="menu bg-base-200 min-h-full w-120 p-4">
+        {#if appState.bonjourEnabled}
+          <Bonjour />
+        {/if}
+      </div>
     </div>
   </div>
 </div>

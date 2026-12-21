@@ -11,17 +11,27 @@
 
 .session-bar {
   flex: none;
-  height: 44px;
+  height: 40px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
-  padding: 0 10px 0 16px;
+  padding: 0 0 0 max(16px, env(titlebar-area-x, 0px));
   background: #121214;
+  color: #f5f5f6;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.session-bar.mac {
+  padding-left: 5rem;
+  padding-right: 10px;
 }
 
 .session-title {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -36,6 +46,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  -webkit-app-region: no-drag;
 }
 
 .session-stage {

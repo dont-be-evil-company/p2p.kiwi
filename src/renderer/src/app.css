@@ -20,10 +20,26 @@ body {
   font-family: 'Noto Sans', sans-serif;
 }
 
+.app-shell {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .drawer,
 .drawer-content {
   height: 100%;
   min-height: 0;
+}
+
+.app-shell .drawer {
+  flex: 1;
+}
+
+.app-shell .drawer-side {
+  top: 40px;
+  height: calc(100dvh - 40px);
 }
 
 .drawer-content {

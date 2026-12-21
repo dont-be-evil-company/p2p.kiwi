@@ -20,6 +20,8 @@
   import { avatarImageUrl } from './session/avatarImage'
   import brokenVideoUrl from '../../assets/broken-video.svg?url'
   import { syncScopedNotifications } from './osNotify'
+  import { isMacTitleBar, watchTitleBarColors } from './titleBar'
+  import WindowControls from './WindowControls.svelte'
 
   let {
     room,
@@ -388,6 +390,9 @@
     )
   })
 
+  const macTitleBar = isMacTitleBar()
+  let sessionBar = $state<HTMLElement | null>(null)
+
   onMount(async () => {
     const settings = await window.KiwiApi.getSettings()
     username = settings.username
@@ -396,6 +401,8 @@
     const edge = settings.sessionDockEdge
     if (edge === 'top' || edge === 'bottom' || edge === 'left' || edge === 'right') dockEdge = edge
   })
+
+  onMount(() => watchTitleBarColors(() => sessionBar))
 
   $effect(() => {
     const closePops = (event: PointerEvent): void => {
@@ -743,7 +750,7 @@
 {/snippet}
 
 <div class="session">
-  <header class="session-bar">
+  <header class="session-bar" class:mac={macTitleBar} bind:this={sessionBar}>
     <span class="session-title">{title}</span>
     <div class="session-bar-end">
       {#if room.e2eeActive && room.mediaE2eeActive}
@@ -801,6 +808,7 @@
       {/if}
       {@render barEnd?.()}
     </div>
+    <WindowControls />
   </header>
 
   <div

@@ -174,6 +174,12 @@ type KiwiApi = {
     sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
   }>
   setTrayStatus: (status: TrayStatus) => void
+  setTitleBarColors?: (colors: { color: string; symbolColor: string }) => Promise<void>
+  platform?: string
+  getWindowState?: () => Promise<{ maximized: boolean; closable: boolean }>
+  toggleMaximizeWindow?: () => Promise<void>
+  closeWindow?: () => Promise<void>
+  onWindowState?: (handler: (state: { maximized: boolean; closable: boolean }) => void) => () => void
   onTrayAction: (
     handler: (action: 'leave' | 'toggle-microphone' | 'toggle-cursors') => void,
   ) => () => void

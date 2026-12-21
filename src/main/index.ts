@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, nativeTheme } from 'electron'
 import path from 'path'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -21,6 +21,12 @@ applyChromiumFlags()
 
 const CUSTOM_PROTOCOL = 'kiwi'
 const LEGACY_PROTOCOL = 'bananas'
+const HEX_COLOR = /^#[0-9a-f]{6}$/i
+
+const startTitleBarColors = (): { color: string; symbolColor: string } =>
+  nativeTheme.shouldUseDarkColors
+    ? { color: '#1d232a', symbolColor: '#a6adbb' }
+    : { color: '#ffffff', symbolColor: '#181a2a' }
 
 const hasSingleInstanceLock = !isInProductionMode() || app.requestSingleInstanceLock()
 
@@ -122,14 +128,32 @@ if (!hasSingleInstanceLock) {
     deliverKiwiUrl(url)
   })
 
+  const windowState = (): { maximized: boolean; closable: boolean } => ({
+    maximized: Boolean(MAIN_WINDOW && !MAIN_WINDOW.isDestroyed() && MAIN_WINDOW.isMaximized()),
+    closable: quitting || !trayStatus.inCall,
+  })
+
+  const sendWindowState = (): void => {
+    if (!MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) return
+    MAIN_WINDOW.webContents.send('window:state', windowState())
+  }
+
+  const applyClosable = (): void => {
+    if (!MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) return
+    MAIN_WINDOW.setClosable(quitting || !trayStatus.inCall)
+    sendWindowState()
+  }
+
   app.on('before-quit', () => {
     quitting = true
+    applyClosable()
     bonjourClient.cancelLogin()
   })
 
   async function createWindow(): Promise<void> {
     const mainWindowState = await windowStateKeeper('main')
     rendererReady = false
+    const colors = startTitleBarColors()
 
     const win = new BrowserWindow({
       width: mainWindowState.width,
@@ -138,10 +162,14 @@ if (!hasSingleInstanceLock) {
       minHeight: 200,
       minimizable: false,
       maximizable: true,
+      closable: !trayStatus.inCall,
       x: mainWindowState.x,
       y: mainWindowState.y,
       show: false,
       autoHideMenuBar: true,
+      titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'hidden',
+      backgroundColor: colors.color,
+      ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } } : {}),
       ...(process.platform === 'linux' ? { icon } : {}),
       webPreferences: {
         preload: join(__dirname, '../preload/index.js'),
@@ -153,6 +181,7 @@ if (!hasSingleInstanceLock) {
     })
     win.webContents.setBackgroundThrottling(false)
     MAIN_WINDOW = win
+    applyClosable()
 
     mainWindowState.track(win)
 
@@ -160,13 +189,25 @@ if (!hasSingleInstanceLock) {
 
     win.webContents.on('did-finish-load', () => {
       flushPendingKiwiUrl()
+      sendWindowState()
     })
 
     win.on('ready-to-show', () => {
       win.show()
     })
 
+    win.on('minimize', () => {
+      if (!win.isDestroyed()) win.restore()
+    })
+
+    win.on('maximize', sendWindowState)
+    win.on('unmaximize', sendWindowState)
+
     win.on('close', (event) => {
+      if (!quitting && trayStatus.inCall) {
+        event.preventDefault()
+        return
+      }
       if (!quitting && minimizeOnClose) {
         event.preventDefault()
         win.hide()
@@ -205,6 +246,26 @@ if (!hasSingleInstanceLock) {
       if (!isTrayStatus(status)) return
       trayStatus = status
       tray?.refresh()
+      applyClosable()
+    })
+    ipcMain.handle(
+      'setTitleBarColors',
+      (_, colors: { color?: unknown; symbolColor?: unknown }): void => {
+        if (process.platform === 'darwin' || !MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) return
+        const color = typeof colors?.color === 'string' ? colors.color : ''
+        const symbolColor = typeof colors?.symbolColor === 'string' ? colors.symbolColor : ''
+        if (!HEX_COLOR.test(color) || !HEX_COLOR.test(symbolColor)) return
+      },
+    )
+    ipcMain.handle('window:getState', () => windowState())
+    ipcMain.handle('window:toggleMaximize', () => {
+      if (!MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) return
+      if (MAIN_WINDOW.isMaximized()) MAIN_WINDOW.unmaximize()
+      else MAIN_WINDOW.maximize()
+    })
+    ipcMain.handle('window:close', () => {
+      if (!MAIN_WINDOW || MAIN_WINDOW.isDestroyed()) return
+      MAIN_WINDOW.close()
     })
     ipcMain.on('notify:show', (event, payload) => {
       const win = BrowserWindow.fromWebContents(event.sender)

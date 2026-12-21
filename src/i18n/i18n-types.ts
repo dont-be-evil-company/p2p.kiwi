@@ -110,6 +110,18 @@ type RootTranslation = {
 	 */
 	minimize_on_close_description: string
 	/**
+	 * M​a​x​i​m​i​z​e
+	 */
+	maximize_window: string
+	/**
+	 * R​e​s​t​o​r​e
+	 */
+	restore_window: string
+	/**
+	 * C​l​o​s​e
+	 */
+	close_window: string
+	/**
 	 * M​e​d​i​a
 	 */
 	media: string
@@ -1048,6 +1060,18 @@ export type TranslationFunctions = {
 	 * Closing the window keeps p2p.kiwi running in the tray.
 	 */
 	minimize_on_close_description: () => LocalizedString
+	/**
+	 * Maximize
+	 */
+	maximize_window: () => LocalizedString
+	/**
+	 * Restore
+	 */
+	restore_window: () => LocalizedString
+	/**
+	 * Close
+	 */
+	close_window: () => LocalizedString
 	/**
 	 * Media
 	 */
