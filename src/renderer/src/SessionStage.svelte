@@ -10,6 +10,8 @@
     mayBeConnectionString
   } from './Utils'
   import AudioVisualizer from './AudioVisualizer.svelte'
+  import AudioDevicePicker from './components/media/AudioDevicePicker.svelte'
+  import CameraDevicePicker from './components/media/CameraDevicePicker.svelte'
   import SessionEndedOverlay from './SessionEndedOverlay.svelte'
   import PresenterVoteModal from './PresenterVoteModal.svelte'
   import type { Room } from './session/room.svelte'
@@ -59,6 +61,8 @@
   let dragEnabled = $state(true)
   let dragging = $state(false)
   let dockMenuOpen = $state(false)
+  let audioMenuOpen = $state(false)
+  let cameraMenuOpen = $state(false)
   let dragMenuOpen = $state(false)
   let dockEdge = $state<'top' | 'bottom' | 'left' | 'right'>('bottom')
   let dragStartX = 0
@@ -413,6 +417,8 @@
       inviteFormIsVisible = false
       dockMenuOpen = false
       dragMenuOpen = false
+      audioMenuOpen = false
+      cameraMenuOpen = false
     }
     window.addEventListener('pointerdown', closePops)
     return () => window.removeEventListener('pointerdown', closePops)
@@ -512,8 +518,7 @@
   const saveDockEdge = async (edge: 'top' | 'bottom' | 'left' | 'right'): Promise<void> => {
     dockEdge = edge
     dockMenuOpen = false
-    const settings = await window.KiwiApi.getSettings()
-    await window.KiwiApi.updateSettings({ ...settings, sessionDockEdge: edge })
+    await window.KiwiApi.patchSettings({ sessionDockEdge: edge })
   }
 
   const onVideoMouseDown = (event: MouseEvent): void => {
@@ -1184,7 +1189,7 @@
             </button>
           {/if}
 
-          {#if room.hasAudioInput}
+          <div class="invite-anchor media-split" data-session-pop>
             <button
               type="button"
               class="dock-btn {room.microphoneActive ? 'is-on' : 'is-danger'}"
@@ -1198,6 +1203,7 @@
                     className={visualizerIsActive ? '' : 'hidden'}
                     bind:visualizerIsActive
                     stream={room.GetAudioStream()}
+                    generation={room.mediaState.microphoneTrackGeneration}
                   />
                   <i class="fa-solid fa-microphone {visualizerIsActive ? 'hidden' : ''}"></i>
                 {:else}
@@ -1205,17 +1211,82 @@
                 {/if}
               </span>
             </button>
-          {/if}
+            <button
+              type="button"
+              class="dock-btn dock-btn-chevron {audioMenuOpen ? 'is-on' : ''}"
+              title={L.media_devices()}
+              aria-label={L.media_devices()}
+              onclick={() => {
+                audioMenuOpen = !audioMenuOpen
+                cameraMenuOpen = false
+              }}
+            >
+              <i class="fa-solid fa-chevron-up"></i>
+            </button>
+            {#if audioMenuOpen}
+              <div class="invite-pop media-pop">
+                <AudioDevicePicker
+                  state={room.mediaState}
+                  stream={room.GetAudioStream()}
+                  onMicrophone={(deviceId) => void room.setMicrophoneDevice(deviceId)}
+                  onOutput={(deviceId) => void room.setAudioOutputDevice(deviceId)}
+                  onRefresh={() => void room.refreshMediaDevices()}
+                  onUnlockLabels={() => void room.unlockMediaLabels()}
+                />
+              </div>
+            {/if}
+          </div>
 
-          <button
-            type="button"
-            class="dock-btn {room.cameraActive ? 'is-on' : ''}"
-            title={room.cameraActive ? L.camera_on() : L.camera_off()}
-            aria-label={room.cameraActive ? L.camera_on() : L.camera_off()}
-            onclick={onCameraToggle}
-          >
-            <i class="fa-solid {room.cameraActive ? 'fa-video' : 'fa-video-slash'}"></i>
-          </button>
+          <div class="invite-anchor media-split" data-session-pop>
+            <button
+              type="button"
+              class="dock-btn {room.cameraActive ? 'is-on' : ''}"
+              title={room.cameraActive ? L.camera_on() : L.camera_off()}
+              aria-label={room.cameraActive ? L.camera_on() : L.camera_off()}
+              onclick={onCameraToggle}
+            >
+              <i class="fa-solid {room.cameraActive ? 'fa-video' : 'fa-video-slash'}"></i>
+            </button>
+            <button
+              type="button"
+              class="dock-btn dock-btn-chevron {cameraMenuOpen ? 'is-on' : ''}"
+              title={L.camera_device()}
+              aria-label={L.camera_device()}
+              onclick={() => {
+                cameraMenuOpen = !cameraMenuOpen
+                audioMenuOpen = false
+              }}
+            >
+              <i class="fa-solid fa-chevron-up"></i>
+            </button>
+            {#if cameraMenuOpen}
+              <div class="invite-pop media-pop">
+                <CameraDevicePicker
+                  state={room.mediaState}
+                  onCamera={(deviceId) => void room.setCameraDevice(deviceId)}
+                  onEffect={(effect) => void room.setCameraEffect(effect)}
+                  onQuality={(quality) => void room.setCameraEffectQuality(quality)}
+                  onImport={() =>
+                    void window.KiwiApi.importCameraBackground?.().then(async (imported) => {
+                      if (!imported) return
+                      await room.setCameraEffect({ mode: 'image', backgroundId: imported.id })
+                      await room.refreshMediaDevices()
+                    })}
+                  onDelete={(backgroundId) =>
+                    void window.KiwiApi.deleteCameraBackground?.(backgroundId).then(async () => {
+                      if (
+                        room.mediaState.cameraEffect.mode === 'image' &&
+                        room.mediaState.cameraEffect.backgroundId === backgroundId
+                      ) {
+                        await room.setCameraEffect({ mode: 'none' })
+                      }
+                    })}
+                  onRefresh={() => void room.refreshMediaDevices()}
+                  onUnlockLabels={() => void room.unlockMediaLabels()}
+                />
+              </div>
+            {/if}
+          </div>
 
           {#if showVideo && !room.isPresenter}
             <span class="dock-sep"></span>

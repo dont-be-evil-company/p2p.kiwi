@@ -9,8 +9,6 @@ import {
   pruneRedundantIceCandidates,
   getUUIDv4,
   isUnusableIpv6IceCandidate,
-  mediaTrackConstraints,
-  openAudioInput,
   cloneForIpc,
 } from '../Utils'
 import { getRTCPeerConnectionConfig } from '../Config'
@@ -112,6 +110,11 @@ import {
   type VerificationInfo,
 } from '../crypto/roomCrypto'
 import { MediaE2EE } from '../crypto/mediaE2ee'
+import { LocalMediaController } from './media/localMediaController.svelte'
+import { mediaSettingsFromUnknown } from '../../../shared/mediaSettings'
+import type { CallMediaCommandRequest, LocalMediaState } from '../../../shared/mediaTypes'
+import { emptyLocalMediaState } from '../../../shared/mediaTypes'
+import type { CameraEffect, CameraEffectQuality } from '../../../shared/mediaSettings'
 import { supportsEncodedTransform } from '../crypto/sframe'
 import {
   CRYPTO_PROTOCOL_VERSION,
@@ -196,6 +199,7 @@ export class Room {
   cursorsEnabled = $state(false)
   shareSurface = $state<'monitor' | 'window' | 'browser' | null>(null)
   hasAudioInput = $state(false)
+  mediaState = $state<LocalMediaState>(emptyLocalMediaState())
   activeVote = $state<VoteState | null>(null)
   localVoteCast = $state<boolean | null>(null)
   voteRejectedKind = $state<VoteKind | null>(null)
@@ -232,6 +236,7 @@ export class Room {
   private pendingDisplayStream: MediaStream | null = null
   private cameraStream: MediaStream | null = null
   private cameraSendStreamId = ''
+  private localMedia: LocalMediaController | null = null
   private userSettings: SettingsData | null = null
   private username = ''
   private foregroundColor = '#1a1a1a'
@@ -385,7 +390,7 @@ export class Room {
   }
 
   HasAudioInput(): boolean {
-    return this.audioStream !== null
+    return this.audioStream !== null && this.audioStream.getAudioTracks().length > 0
   }
 
   GetAudioStream(): MediaStream | null {
@@ -393,8 +398,7 @@ export class Room {
   }
 
   IsMicrophoneActive(): boolean {
-    if (!this.audioStream) return false
-    return this.audioStream.getAudioTracks().some((track) => track.enabled)
+    return this.microphoneActive
   }
 
   IsConnected(): boolean {
@@ -405,15 +409,22 @@ export class Room {
   }
 
   ToggleMicrophone(): void {
-    if (!this.audioStream) return
     if (this.e2eeFailClosed() && !this.mediaE2ee) {
       debugLog.warn('room', 'refusing plaintext microphone; e2ee required')
       return
     }
-    for (const track of this.audioStream.getAudioTracks()) {
-      track.enabled = !track.enabled
+    const next = !this.microphoneActive
+    void this.setMicrophoneEnabled(next)
+  }
+
+  async setMicrophoneEnabled(enabled: boolean): Promise<void> {
+    if (this.e2eeFailClosed() && !this.mediaE2ee && enabled) {
+      debugLog.warn('room', 'refusing plaintext microphone; e2ee required')
+      return
     }
-    this.microphoneActive = this.IsMicrophoneActive()
+    await this.localMedia?.setMicrophoneEnabled(enabled)
+    this.microphoneActive = enabled && this.HasAudioInput()
+    this.applyMicrophonePublication()
   }
 
   ToggleDisplayStream(): void {
@@ -573,7 +584,7 @@ export class Room {
   }
 
   async ToggleCamera(): Promise<void> {
-    if (this.cameraStream) {
+    if (this.cameraActive) {
       await this.disableCamera()
       return
     }
@@ -865,25 +876,7 @@ export class Room {
       }
     }
 
-    try {
-      const opened = await openAudioInput(this.userSettings.microphoneDeviceId, (constraints) =>
-        navigator.mediaDevices.getUserMedia(constraints),
-      )
-      if (opened.usedDefault) {
-        debugLog.warn('room', 'selected microphone unavailable, using the default')
-      }
-      this.audioStream = opened.stream
-      for (const track of this.audioStream.getAudioTracks()) {
-        track.enabled = this.userSettings.isMicrophoneEnabledOnConnect
-      }
-    } catch (e) {
-      errorHandler(e)
-      this.audioStream = null
-      debugLog.warn('room', 'getUserMedia audio failed', e)
-    }
-    this.hasAudioInput = this.audioStream !== null
-    debugLog.info('room', `audio input ${this.hasAudioInput ? 'available' : 'unavailable'}`)
-    this.speechActivity.start(this.audioStream)
+    await this.startLocalMedia()
 
     if (!v) {
       this.coordinatorId = this.localPeerId
@@ -1679,6 +1672,9 @@ export class Room {
         this.mediaKindFor(link, streamId, trackKind),
       )
     }
+    this.localMedia?.setE2eeReady(true)
+    this.applyMicrophonePublication()
+    this.applyCameraPublication()
   }
 
   private e2eeFailClosed(): boolean {
@@ -1942,17 +1938,18 @@ export class Room {
   }
 
   private async addLocalMediaToLink(link: PeerLink): Promise<void> {
+    link.setMicrophonePublication(this.microphonePublicationEnabled())
+    link.setCameraPublication(this.cameraActive)
     if (this.audioStream) {
-      for (const track of this.audioStream.getAudioTracks()) {
-        link.addTrack(track, this.audioStream)
-      }
+      const track = this.audioStream.getAudioTracks()[0] ?? null
+      await link.setMicrophoneTrack(track, track ? this.audioStream : null)
     }
     if (this.isPresenter && this.displayStream) {
       for (const track of this.displayStream.getVideoTracks()) {
         await link.setDisplayTrack(track, this.displayStream)
       }
     }
-    if (this.cameraStream) {
+    if (this.cameraActive && this.cameraStream) {
       const track = this.cameraStream.getVideoTracks()[0]
       if (track) await link.setCameraTrack(track, this.cameraStream)
     }
@@ -3262,6 +3259,7 @@ export class Room {
       this.remoteAudioElements.set(peerId, audio)
     }
     if (audio.srcObject !== stream) audio.srcObject = stream
+    this.localMedia?.outputs.register(audio)
     void audio.play?.().catch((error) => {
       debugLog.warn('room', 'remote audio play failed', error)
     })
@@ -3370,6 +3368,7 @@ export class Room {
       const audio = this.remoteAudioElements.get(peerId)
       if (audio) {
         audio.srcObject = null
+        this.localMedia?.outputs.unregister(audio)
         this.remoteAudioElements.delete(peerId)
       }
       this.syncRecordingAudio(peerId, null)
@@ -3550,6 +3549,7 @@ export class Room {
       (controller) => controller.getHealth().cpu,
     )
     this.cpuGuardState = stepCpuGuard(this.cpuGuardState, samples, Date.now())
+    this.localMedia?.setPerformanceBudget(this.cpuGuardState.ceiling)
   }
 
   private upsertPeer(peer: RoomPeer): void {
@@ -4231,14 +4231,15 @@ export class Room {
     this.speechActivity.stop()
     this.stopStream(this.displayStream)
     this.stopStream(this.pendingDisplayStream)
-    this.stopStream(this.audioStream)
-    this.stopStream(this.cameraStream)
+    await this.localMedia?.dispose()
+    this.localMedia = null
     this.displayStream = null
     this.pendingDisplayStream = null
     this.audioStream = null
     this.cameraStream = null
     this.cameraSendStreamId = ''
     this.cameraActive = false
+    this.mediaState = emptyLocalMediaState()
     this.chatMessages = []
     this.remoteVideoStreams.clear()
     this.remoteVideoByStreamId.clear()
@@ -4250,6 +4251,7 @@ export class Room {
     window.KiwiApi.toggleCallOverlay?.(false)
     for (const audio of this.remoteAudioElements.values()) {
       audio.srcObject = null
+      this.localMedia?.outputs.unregister(audio)
       audio.remove()
     }
     this.remoteAudioElements.clear()
@@ -4342,6 +4344,9 @@ export class Room {
     window.KiwiApi.onCallLoopIce?.((candidate) => {
       void this.loopback.addIce(candidate)
     })
+    window.KiwiApi.onCallMediaCommand?.((request) => {
+      void this.handleCallMediaCommand(request)
+    })
   }
 
   private async onCallOverlayReady(): Promise<void> {
@@ -4352,36 +4357,11 @@ export class Room {
 
   private async enableCamera(): Promise<void> {
     try {
-      this.userSettings = await window.KiwiApi.getSettings()
-      const deviceId = this.userSettings.cameraDeviceId
-      debugLog.info('room', 'camera getUserMedia', { deviceId: deviceId || 'default' })
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: mediaTrackConstraints(deviceId),
-        audio: false,
-      })
-      const track = stream.getVideoTracks()[0]
-      if (!track) {
-        this.stopStream(stream)
-        return
-      }
-      track.addEventListener('ended', () => {
-        if (this.cameraStream === stream) void this.disableCamera()
-      })
-      this.stopStream(this.cameraStream)
-      this.cameraStream = stream
-      this.cameraActive = true
-      this.cameraSendStreamId = stream.id
-      debugLog.info('room', 'camera enabled', {
-        streamId: stream.id,
-        requestedDeviceId: deviceId || 'default',
-        deviceId: track.getSettings().deviceId ?? '',
-        label: track.label,
-        links: this.links.size,
-      })
-      for (const link of this.links.values()) {
-        await link.setCameraTrack(track, stream)
-        void this.adaptiveControllers.get(link)?.tick()
-      }
+      await this.localMedia?.setCameraEnabled(true)
+      this.cameraActive = Boolean(this.localMedia?.camera.isEnabled())
+      this.cameraStream = this.localMedia?.logicalCameraStream() ?? null
+      this.cameraSendStreamId = this.cameraStream?.id ?? ''
+      this.applyCameraPublication()
       this.broadcastCameraState()
       this.syncCallOverlay()
     } catch (e) {
@@ -4390,14 +4370,10 @@ export class Room {
   }
 
   private async disableCamera(): Promise<void> {
-    if (!this.cameraStream && !this.cameraActive) return
-    for (const link of this.links.values()) {
-      await link.setCameraTrack(null, null)
-    }
-    this.stopStream(this.cameraStream)
-    this.cameraStream = null
+    if (!this.cameraActive && !this.cameraStream) return
+    await this.localMedia?.setCameraEnabled(false)
     this.cameraActive = false
-    this.cameraSendStreamId = ''
+    this.applyCameraPublication()
     this.broadcastCameraState()
     this.syncCallOverlay()
   }
@@ -4460,7 +4436,203 @@ export class Room {
     if (!this.overlayOpen) return
     window.KiwiApi.sendCallPeers?.(cloneForIpc(this.callPeerInfos()))
     window.KiwiApi.sendCallChat?.(cloneForIpc(this.chatMessages))
+    window.KiwiApi.sendCallMediaState?.(cloneForIpc(this.mediaState))
     void this.loopback.setVideoSources(this.cameraSources())
+  }
+
+  async refreshMediaDevices(): Promise<void> {
+    await this.localMedia?.refreshDevices()
+  }
+
+  async unlockMediaLabels(): Promise<void> {
+    await this.localMedia?.unlockLabels()
+  }
+
+  async setCameraDevice(deviceId: string): Promise<void> {
+    await this.localMedia?.setCameraDevice(deviceId)
+  }
+
+  async setMicrophoneDevice(deviceId: string): Promise<void> {
+    await this.localMedia?.setMicrophoneDevice(deviceId)
+  }
+
+  async setAudioOutputDevice(deviceId: string): Promise<void> {
+    await this.localMedia?.setAudioOutputDevice(deviceId)
+  }
+
+  async setCameraEffect(effect: CameraEffect): Promise<void> {
+    await this.localMedia?.setCameraEffect(effect)
+  }
+
+  async setCameraEffectQuality(quality: CameraEffectQuality): Promise<void> {
+    await this.localMedia?.setCameraEffectQuality(quality)
+  }
+
+  private async startLocalMedia(): Promise<void> {
+    const settings = mediaSettingsFromUnknown(this.userSettings)
+    this.localMedia = new LocalMediaController({
+      publishMicrophone: (track, stream) => this.publishMicrophoneToLinks(track, stream),
+      publishCamera: (track, stream) => this.publishCameraToLinks(track, stream),
+      persistMediaSettings: async (patch) => {
+        await window.KiwiApi.patchMediaSettings(patch)
+      },
+      loadBackground: async (backgroundId) => {
+        const loaded = await window.KiwiApi.loadCameraBackground?.(backgroundId)
+        if (!loaded?.bytes) return null
+        return new Blob([loaded.bytes], { type: loaded.mimeType })
+      },
+    })
+    this.localMedia.onStateChange = (state) => {
+      this.mediaState = state
+      this.hasAudioInput = state.hasAudioInput
+      this.microphoneActive = state.microphoneEnabled
+      this.cameraActive = state.cameraEnabled
+      this.cameraStream = this.localMedia?.logicalCameraStream() ?? this.cameraStream
+      this.audioStream = this.localMedia?.logicalMicrophoneStream() ?? this.audioStream
+      this.syncCallOverlay()
+    }
+    this.localMedia.onMicrophoneRebound = () => {
+      this.speechActivity.start(this.audioStream)
+    }
+    await this.localMedia.initialize(
+      settings,
+      this.userSettings?.isMicrophoneEnabledOnConnect !== false,
+    )
+    this.audioStream = this.localMedia.logicalMicrophoneStream()
+    this.cameraStream = this.localMedia.logicalCameraStream()
+    this.cameraSendStreamId = this.cameraStream.id
+    this.hasAudioInput = this.localMedia.snapshot().hasAudioInput
+    this.microphoneActive =
+      this.hasAudioInput && this.userSettings?.isMicrophoneEnabledOnConnect !== false
+    debugLog.info('room', `audio input ${this.hasAudioInput ? 'available' : 'unavailable'}`)
+    this.speechActivity.start(this.audioStream)
+    this.applyMicrophonePublication()
+    try {
+      const backgrounds = (await window.KiwiApi.listCameraBackgrounds?.()) ?? []
+      this.localMedia.setBackgrounds(backgrounds)
+    } catch {
+      this.localMedia.setBackgrounds([])
+    }
+  }
+
+  private microphonePublicationEnabled(): boolean {
+    if (this.e2eeFailClosed() && !this.mediaE2ee) return false
+    return this.microphoneActive && this.HasAudioInput()
+  }
+
+  private applyMicrophonePublication(): void {
+    const enabled = this.microphonePublicationEnabled()
+    this.localMedia?.setE2eeReady(!(this.e2eeFailClosed() && !this.mediaE2ee))
+    for (const link of this.links.values()) link.setMicrophonePublication(enabled)
+  }
+
+  private applyCameraPublication(): void {
+    for (const link of this.links.values()) link.setCameraPublication(this.cameraActive)
+  }
+
+  private async publishMicrophoneToLinks(
+    track: MediaStreamTrack | null,
+    stream: MediaStream | null,
+  ): Promise<void> {
+    const previous = this.audioStream?.getAudioTracks()[0] ?? null
+    const updated: PeerLink[] = []
+    try {
+      for (const link of this.links.values()) {
+        await link.setMicrophoneTrack(track, stream)
+        updated.push(link)
+      }
+    } catch (error) {
+      for (const link of updated) {
+        try {
+          await link.setMicrophoneTrack(previous, previous ? this.audioStream : null)
+        } catch {
+          link.setMicrophonePublication(false)
+        }
+      }
+      throw error
+    }
+    this.applyMicrophonePublication()
+  }
+
+  private async publishCameraToLinks(
+    track: MediaStreamTrack | null,
+    stream: MediaStream | null,
+  ): Promise<void> {
+    const previous = this.cameraActive ? (this.cameraStream?.getVideoTracks()[0] ?? null) : null
+    const updated: PeerLink[] = []
+    try {
+      for (const link of this.links.values()) {
+        await link.setCameraTrack(track, stream)
+        updated.push(link)
+        void this.adaptiveControllers.get(link)?.tick()
+      }
+    } catch (error) {
+      for (const link of updated) {
+        try {
+          await link.setCameraTrack(previous, previous ? this.cameraStream : null)
+        } catch {
+          link.setCameraPublication(false)
+        }
+      }
+      throw error
+    }
+    this.applyCameraPublication()
+  }
+
+  private async handleCallMediaCommand(request: CallMediaCommandRequest): Promise<void> {
+    const reply = (ok: boolean, error?: string): void => {
+      window.KiwiApi.sendCallMediaResult?.({
+        requestId: request.requestId,
+        ok,
+        error,
+        state: cloneForIpc(this.mediaState),
+      })
+    }
+    if (!this.localMedia || request.sessionGeneration !== this.mediaState.sessionGeneration) {
+      reply(false, 'stale session')
+      return
+    }
+    try {
+      const command = request.command
+      if (command.type === 'refresh-devices') await this.refreshMediaDevices()
+      else if (command.type === 'unlock-labels') await this.unlockMediaLabels()
+      else if (command.type === 'set-camera') await this.setCameraDevice(command.deviceId)
+      else if (command.type === 'set-microphone') await this.setMicrophoneDevice(command.deviceId)
+      else if (command.type === 'set-audio-output')
+        await this.setAudioOutputDevice(command.deviceId)
+      else if (command.type === 'set-camera-enabled') {
+        if (command.enabled) await this.enableCamera()
+        else await this.disableCamera()
+      } else if (command.type === 'set-microphone-enabled') {
+        await this.setMicrophoneEnabled(command.enabled)
+      } else if (command.type === 'set-camera-effect') await this.setCameraEffect(command.effect)
+      else if (command.type === 'set-camera-quality') {
+        await this.setCameraEffectQuality(command.quality)
+      } else if (command.type === 'import-background') {
+        const imported = await window.KiwiApi.importCameraBackground?.()
+        if (imported) {
+          const backgrounds = (await window.KiwiApi.listCameraBackgrounds?.()) ?? []
+          this.localMedia.setBackgrounds(backgrounds)
+          await this.setCameraEffect({ mode: 'image', backgroundId: imported.id })
+        }
+      } else if (command.type === 'delete-background') {
+        if (
+          this.mediaState.cameraEffect.mode === 'image' &&
+          this.mediaState.cameraEffect.backgroundId === command.backgroundId &&
+          !command.replacement
+        ) {
+          reply(false, 'replacement required')
+          return
+        }
+        await window.KiwiApi.deleteCameraBackground?.(command.backgroundId)
+        if (command.replacement) await this.setCameraEffect(command.replacement)
+        const backgrounds = (await window.KiwiApi.listCameraBackgrounds?.()) ?? []
+        this.localMedia.setBackgrounds(backgrounds)
+      }
+      reply(true)
+    } catch (error) {
+      reply(false, error instanceof Error ? error.message : String(error))
+    }
   }
 
   private setConnectionState(state: string, failure: IceFailureReason | null = null): void {

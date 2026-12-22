@@ -142,8 +142,17 @@ const KiwiApi = {
     }
     minimizeOnClose?: boolean
     sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
+    audioOutputDeviceId?: string
+    cameraEffect?: unknown
+    cameraEffectQuality?: string
   }> => {
     return await ipcRenderer.invoke('getSettings')
+  },
+  patchSettings: async (patch: Record<string, unknown>): Promise<unknown> => {
+    return await ipcRenderer.invoke('patchSettings', patch)
+  },
+  patchMediaSettings: async (patch: Record<string, unknown>): Promise<unknown> => {
+    return await ipcRenderer.invoke('patchMediaSettings', patch)
   },
   updateSettings: async (settings: {
     username: string
@@ -170,8 +179,11 @@ const KiwiApi = {
     }
     minimizeOnClose?: boolean
     sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
+    audioOutputDeviceId?: string
+    cameraEffect?: unknown
+    cameraEffectQuality?: string
   }): Promise<void> => {
-    ipcRenderer.invoke('updateSettings', settings)
+    await ipcRenderer.invoke('updateSettings', settings)
   },
   setTrayStatus: (status: TrayStatus): void => {
     ipcRenderer.send('tray:status', status)
@@ -354,6 +366,29 @@ const KiwiApi = {
   },
   sendCallPeers: (peers: CallPeerInfo[]): void => {
     ipcRenderer.send('call-peers', peers)
+  },
+  sendCallMediaState: (state: unknown): void => {
+    ipcRenderer.send('call-media-state', state)
+  },
+  sendCallMediaResult: (result: unknown): void => {
+    ipcRenderer.send('call-media-result', result)
+  },
+  onCallMediaCommand: (handler: (request: unknown) => void): void => {
+    onIpc('call-media-command', (request) => handler(request))
+  },
+  listCameraBackgrounds: async (): Promise<Array<{ id: string; name: string }>> => {
+    return await ipcRenderer.invoke('listCameraBackgrounds')
+  },
+  loadCameraBackground: async (
+    backgroundId: string,
+  ): Promise<{ mimeType: string; bytes: ArrayBuffer } | null> => {
+    return await ipcRenderer.invoke('loadCameraBackground', backgroundId)
+  },
+  importCameraBackground: async (): Promise<{ id: string; name: string } | null> => {
+    return await ipcRenderer.invoke('importCameraBackground')
+  },
+  deleteCameraBackground: async (backgroundId: string): Promise<void> => {
+    await ipcRenderer.invoke('deleteCameraBackground', backgroundId)
   },
   bonjour: {
     login: () => ipcRenderer.invoke('bonjour:login'),

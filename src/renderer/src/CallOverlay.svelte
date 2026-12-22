@@ -3,14 +3,22 @@
   import { L } from './translations'
   import type { CallCameraMid, CallChatMessage, CallPeerInfo } from './callTypes'
   import { cloneSessionDescription } from './Utils'
+  import type { LocalMediaState } from '../../shared/mediaTypes'
+  import { emptyLocalMediaState } from '../../shared/mediaTypes'
+  import AudioDevicePicker from './components/media/AudioDevicePicker.svelte'
+  import CameraDevicePicker from './components/media/CameraDevicePicker.svelte'
 
   let peers = $state<CallPeerInfo[]>([])
   let messages = $state<CallChatMessage[]>([])
   let streams = $state<Record<string, MediaStream>>({})
   let draft = $state('')
+  let mediaState = $state<LocalMediaState>(emptyLocalMediaState())
+  let audioMenuOpen = $state(false)
+  let cameraMenuOpen = $state(false)
 
   const localPeer = $derived(peers.find((peer) => peer.isLocal))
   const cameraOn = $derived(Boolean(localPeer?.cameraEnabled))
+  const microphoneOn = $derived(mediaState.microphoneEnabled)
 
   const attachStream = (node: HTMLVideoElement, stream: MediaStream): { update: (next: MediaStream) => void; destroy: () => void } => {
     node.srcObject = stream
@@ -55,6 +63,14 @@
   const onSubmit = (event: SubmitEvent): void => {
     event.preventDefault()
     sendChat()
+  }
+
+  const sendMedia = (command: LocalMediaState extends never ? never : import('../../shared/mediaTypes').CallMediaCommand): void => {
+    window.CallApi.sendMediaCommand({
+      requestId: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      sessionGeneration: mediaState.sessionGeneration,
+      command,
+    })
   }
 
   onMount(() => {
@@ -127,12 +143,6 @@
     })
     window.CallApi.onPeers((next) => {
       peers = next
-      const enabled = new Set(next.filter((peer) => peer.cameraEnabled).map((peer) => peer.id))
-      const cleaned: Record<string, MediaStream> = {}
-      for (const [peerId, stream] of Object.entries(streams)) {
-        if (enabled.has(peerId)) cleaned[peerId] = stream
-      }
-      streams = cleaned
     })
     window.CallApi.onCameraMids((next) => {
       mids = next
@@ -148,6 +158,13 @@
         return
       }
       void pc.addIceCandidate(candidate)
+    })
+    window.CallApi.onMediaState((state) => {
+      mediaState = state as LocalMediaState
+    })
+    window.CallApi.onMediaResult((result) => {
+      const payload = result as { state?: LocalMediaState }
+      if (payload.state) mediaState = payload.state
     })
     window.CallApi.onRequestSync(() => {
       window.CallApi.ready()
@@ -166,6 +183,27 @@
     <div class="call-header-actions">
       <button
         type="button"
+        class="dock-btn {microphoneOn ? 'is-on' : 'is-danger'}"
+        title={microphoneOn ? L.microphone_active() : L.microphone_inactive()}
+        aria-label={microphoneOn ? L.microphone_active() : L.microphone_inactive()}
+        onclick={() => sendMedia({ type: 'set-microphone-enabled', enabled: !microphoneOn })}
+      >
+        <i class="fa-solid {microphoneOn ? 'fa-microphone' : 'fa-microphone-slash'}"></i>
+      </button>
+      <button
+        type="button"
+        class="dock-btn {audioMenuOpen ? 'is-on' : ''}"
+        title={L.media_devices()}
+        aria-label={L.media_devices()}
+        onclick={() => {
+          audioMenuOpen = !audioMenuOpen
+          cameraMenuOpen = false
+        }}
+      >
+        <i class="fa-solid fa-chevron-up"></i>
+      </button>
+      <button
+        type="button"
         class="dock-btn {cameraOn ? 'is-on' : ''}"
         title={cameraOn ? L.camera_on() : L.camera_off()}
         aria-label={cameraOn ? L.camera_on() : L.camera_off()}
@@ -173,16 +211,56 @@
       >
         <i class="fa-solid {cameraOn ? 'fa-video' : 'fa-video-slash'}"></i>
       </button>
+      <button
+        type="button"
+        class="dock-btn {cameraMenuOpen ? 'is-on' : ''}"
+        title={L.camera_device()}
+        aria-label={L.camera_device()}
+        onclick={() => {
+          cameraMenuOpen = !cameraMenuOpen
+          audioMenuOpen = false
+        }}
+      >
+        <i class="fa-solid fa-chevron-up"></i>
+      </button>
       <button type="button" class="dock-btn" title={L.leave()} aria-label={L.leave()} onclick={() => window.close()}>
         <i class="fa-solid fa-xmark"></i>
       </button>
     </div>
   </header>
 
+  {#if audioMenuOpen}
+    <div class="call-media-pop">
+      <AudioDevicePicker
+        state={mediaState}
+        stream={null}
+        onMicrophone={(deviceId) => sendMedia({ type: 'set-microphone', deviceId })}
+        onOutput={(deviceId) => sendMedia({ type: 'set-audio-output', deviceId })}
+        onRefresh={() => sendMedia({ type: 'refresh-devices' })}
+        onUnlockLabels={() => sendMedia({ type: 'unlock-labels' })}
+      />
+    </div>
+  {/if}
+  {#if cameraMenuOpen}
+    <div class="call-media-pop">
+      <CameraDevicePicker
+        state={mediaState}
+        onCamera={(deviceId) => sendMedia({ type: 'set-camera', deviceId })}
+        onEffect={(effect) => sendMedia({ type: 'set-camera-effect', effect })}
+        onQuality={(quality) => sendMedia({ type: 'set-camera-quality', quality })}
+        onImport={() => sendMedia({ type: 'import-background' })}
+        onDelete={(backgroundId) =>
+          sendMedia({ type: 'delete-background', backgroundId, replacement: { mode: 'none' } })}
+        onRefresh={() => sendMedia({ type: 'refresh-devices' })}
+        onUnlockLabels={() => sendMedia({ type: 'unlock-labels' })}
+      />
+    </div>
+  {/if}
+
   <section class="call-grid">
     {#each peers as peer (peer.id)}
       <div class="call-tile">
-        {#if streams[peer.id]}
+        {#if peer.cameraEnabled && streams[peer.id]}
           <video autoplay playsinline muted use:attachStream={streams[peer.id]}></video>
         {:else}
           <div class="call-avatar" style="background: {peer.backgroundColor}; color: {peer.foregroundColor}">

@@ -1,0 +1,10 @@
+selfie_segmenter_landscape.tflite  490e9ea734313e0de10fa0cd9e3c6133e36ea4db2b7a49bde9ef019f72796b8e
+wasm/vision_wasm_internal.js  67b4ad679449712b3711f2979a580f893980e05e6ccec74c89149094387ed8b4
+wasm/vision_wasm_internal.wasm  19a52123f13011bc106556d5c40f5deda922e01220ebb9acca9b2c7292bd0122
+wasm/vision_wasm_module_internal.js  359a23ccd39f2f4184bc5938d5788c859eff7f0760c36dc29b5facc3522210c8
+wasm/vision_wasm_module_internal.wasm  9551169cf8ba633aef26ce709ec4fc9084540b119706440f66ce8f967418cf1a
+
+Model: MediaPipe Selfie Segmenter Landscape float16 v1
+Model license: Apache-2.0
+Runtime: @mediapipe/tasks-vision 1.5.0
+Runtime license: Apache-2.0

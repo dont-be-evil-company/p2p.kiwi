@@ -6,6 +6,10 @@
   import { debugLog } from './debugLog.svelte'
   import { DEFAULT_EMERGENCY_HOTKEY, type EmergencyHotkey } from './session/emergencyHotkey'
   import MacSidecarPermissions from './MacSidecarPermissions.svelte'
+  import { sessionRoom } from './session/sessionStore.svelte'
+  import CameraEffectsPicker from './components/media/CameraEffectsPicker.svelte'
+  import type { CameraEffect, CameraEffectQuality } from '../../shared/mediaSettings'
+  import type { CameraBackgroundInfo } from '../../shared/mediaTypes'
 
   let foregroundPreviewIcon: HTMLElement | undefined = $state()
   let backgroundPreviewIcon: HTMLElement | undefined = $state()
@@ -25,12 +29,24 @@
   let mediaE2eeEnabled = $state(true)
   let cameraDeviceId = $state('')
   let microphoneDeviceId = $state('')
+  let audioOutputDeviceId = $state('')
+  let cameraEffect = $state<CameraEffect>({ mode: 'none' })
+  let cameraEffectQuality = $state<CameraEffectQuality>('auto')
+  let backgrounds = $state<CameraBackgroundInfo[]>([])
+  let loadedMedia = $state({
+    cameraDeviceId: '',
+    microphoneDeviceId: '',
+    audioOutputDeviceId: '',
+    cameraEffect: { mode: 'none' } as CameraEffect,
+    cameraEffectQuality: 'auto' as CameraEffectQuality,
+  })
   let bonjourEnabled = $state(false)
   let bonjourServerUrl = $state('https://bonjour.p2p.kiwi')
   let minimizeOnClose = $state(false)
   let emergencyHotkey = $state<EmergencyHotkey>({ ...DEFAULT_EMERGENCY_HOTKEY })
   let cameras = $state<MediaDeviceInfo[]>([])
   let microphones = $state<MediaDeviceInfo[]>([])
+  let speakers = $state<MediaDeviceInfo[]>([])
   const isLinux = window.electron.process.platform === 'linux'
   const isMac = window.electron.process.platform === 'darwin'
 
@@ -64,7 +80,7 @@
   async function onSubmit(evt: Event): Promise<void> {
     evt.preventDefault()
     if (isUsernameValid && isForegroundValid && isBackgroundValid && isIceServersValid) {
-      await window.KiwiApi.updateSettings({
+      await window.KiwiApi.patchSettings({
         username: usernameValue,
         foregroundColor: foregroundValue,
         backgroundColor: backgroundValue,
@@ -75,15 +91,52 @@
         debugLogsEnabled,
         e2eeEnabled,
         mediaE2eeEnabled: e2eeEnabled ? true : mediaE2eeEnabled,
-        cameraDeviceId,
-        microphoneDeviceId,
         iceServers: iceServersValue.split('\n').map((srv) => JSON.parse(srv)),
         bonjourEnabled,
         bonjourServerUrl,
         minimizeOnClose,
         emergencyHotkey: Object.assign({}, emergencyHotkey),
-        sessionDockEdge: (await window.KiwiApi.getSettings()).sessionDockEdge,
       })
+      const mediaPatch: Record<string, unknown> = {}
+      if (cameraDeviceId !== loadedMedia.cameraDeviceId) mediaPatch.cameraDeviceId = cameraDeviceId
+      if (microphoneDeviceId !== loadedMedia.microphoneDeviceId) {
+        mediaPatch.microphoneDeviceId = microphoneDeviceId
+      }
+      if (audioOutputDeviceId !== loadedMedia.audioOutputDeviceId) {
+        mediaPatch.audioOutputDeviceId = audioOutputDeviceId
+      }
+      if (JSON.stringify(cameraEffect) !== JSON.stringify(loadedMedia.cameraEffect)) {
+        mediaPatch.cameraEffect = cameraEffect
+      }
+      if (cameraEffectQuality !== loadedMedia.cameraEffectQuality) {
+        mediaPatch.cameraEffectQuality = cameraEffectQuality
+      }
+      if (Object.keys(mediaPatch).length > 0) {
+        if (sessionRoom.isLive) {
+          if (typeof mediaPatch.cameraDeviceId === 'string') {
+            await sessionRoom.setCameraDevice(mediaPatch.cameraDeviceId)
+          }
+          if (typeof mediaPatch.microphoneDeviceId === 'string') {
+            await sessionRoom.setMicrophoneDevice(mediaPatch.microphoneDeviceId)
+          }
+          if (typeof mediaPatch.audioOutputDeviceId === 'string') {
+            await sessionRoom.setAudioOutputDevice(mediaPatch.audioOutputDeviceId)
+          }
+          if (mediaPatch.cameraEffect) await sessionRoom.setCameraEffect(cameraEffect)
+          if (mediaPatch.cameraEffectQuality) {
+            await sessionRoom.setCameraEffectQuality(cameraEffectQuality)
+          }
+        } else {
+          await window.KiwiApi.patchMediaSettings(mediaPatch)
+        }
+      }
+      loadedMedia = {
+        cameraDeviceId,
+        microphoneDeviceId,
+        audioOutputDeviceId,
+        cameraEffect,
+        cameraEffectQuality,
+      }
       appState.debugLogsEnabled = debugLogsEnabled
       appState.bonjourEnabled = bonjourEnabled
       debugLog.setEnabled(debugLogsEnabled)
@@ -119,6 +172,17 @@
       mediaE2eeEnabled = settings.mediaE2eeEnabled !== false
       cameraDeviceId = settings.cameraDeviceId ?? ''
       microphoneDeviceId = settings.microphoneDeviceId ?? ''
+      audioOutputDeviceId = settings.audioOutputDeviceId ?? ''
+      cameraEffect = settings.cameraEffect ?? { mode: 'none' }
+      cameraEffectQuality = settings.cameraEffectQuality ?? 'auto'
+      loadedMedia = {
+        cameraDeviceId,
+        microphoneDeviceId,
+        audioOutputDeviceId,
+        cameraEffect,
+        cameraEffectQuality,
+      }
+      backgrounds = (await window.KiwiApi.listCameraBackgrounds?.()) ?? []
       iceServersValue = settings.iceServers.map((srv) => JSON.stringify(srv)).join('\n')
       bonjourEnabled = settings.bonjourEnabled === true
       bonjourServerUrl = settings.bonjourServerUrl || 'https://bonjour.p2p.kiwi'
@@ -159,6 +223,7 @@
     const devices = await navigator.mediaDevices.enumerateDevices()
     cameras = devices.filter((device) => device.kind === 'videoinput' && device.deviceId)
     microphones = devices.filter((device) => device.kind === 'audioinput' && device.deviceId)
+    speakers = devices.filter((device) => device.kind === 'audiooutput' && device.deviceId)
   }
 
   const deviceLabel = (device: MediaDeviceInfo, index: number): string =>
@@ -250,6 +315,35 @@
             {/each}
           </select>
         </fieldset>
+        <fieldset class="fieldset">
+          <legend class="fieldset-legend">{L.audio_output_device()}</legend>
+          <select class="select w-full" bind:value={audioOutputDeviceId} id="audio_output_device">
+            <option value="">{L.default_media_device()}</option>
+            {#each speakers as device, index (device.deviceId)}
+              <option value={device.deviceId}>{deviceLabel(device, index)}</option>
+            {/each}
+          </select>
+        </fieldset>
+        <CameraEffectsPicker
+          effect={cameraEffect}
+          quality={cameraEffectQuality}
+          {backgrounds}
+          onEffect={(effect) => (cameraEffect = effect)}
+          onQuality={(quality) => (cameraEffectQuality = quality)}
+          onImport={() =>
+            void window.KiwiApi.importCameraBackground?.().then(async (imported) => {
+              if (!imported) return
+              backgrounds = (await window.KiwiApi.listCameraBackgrounds?.()) ?? []
+              cameraEffect = { mode: 'image', backgroundId: imported.id }
+            })}
+          onDelete={(backgroundId) =>
+            void window.KiwiApi.deleteCameraBackground?.(backgroundId).then(async () => {
+              backgrounds = (await window.KiwiApi.listCameraBackgrounds?.()) ?? []
+              if (cameraEffect.mode === 'image' && cameraEffect.backgroundId === backgroundId) {
+                cameraEffect = { mode: 'none' }
+              }
+            })}
+        />
         <fieldset class="fieldset">
           <label class="label cursor-pointer justify-start gap-2">
             <input

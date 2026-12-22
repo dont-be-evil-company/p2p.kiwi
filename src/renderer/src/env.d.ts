@@ -159,7 +159,12 @@ type KiwiApi = {
     emergencyHotkey?: EmergencyHotkey
     minimizeOnClose?: boolean
     sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
+    audioOutputDeviceId?: string
+    cameraEffect?: import('../../shared/mediaSettings').CameraEffect
+    cameraEffectQuality?: import('../../shared/mediaSettings').CameraEffectQuality
   }) => Promise<void>
+  patchSettings: (patch: Record<string, unknown>) => Promise<unknown>
+  patchMediaSettings: (patch: Record<string, unknown>) => Promise<unknown>
   getSettings: () => Promise<{
     username: string
     foregroundColor: string
@@ -179,6 +184,9 @@ type KiwiApi = {
     emergencyHotkey?: EmergencyHotkey
     minimizeOnClose?: boolean
     sessionDockEdge?: 'top' | 'bottom' | 'left' | 'right'
+    audioOutputDeviceId?: string
+    cameraEffect?: import('../../shared/mediaSettings').CameraEffect
+    cameraEffectQuality?: import('../../shared/mediaSettings').CameraEffectQuality
   }>
   setTrayStatus: (status: TrayStatus) => void
   setTitleBarColors?: (colors: { color: string; symbolColor: string }) => Promise<void>
@@ -215,6 +223,15 @@ type KiwiApi = {
   sendCallCameraMids: (mids: CallCameraMid[]) => void
   sendCallChat: (messages: CallChatMessage[]) => void
   sendCallPeers: (peers: CallPeerInfo[]) => void
+  sendCallMediaState?: (state: unknown) => void
+  sendCallMediaResult?: (result: unknown) => void
+  onCallMediaCommand?: (handler: (request: import('../../shared/mediaTypes').CallMediaCommandRequest) => void) => void
+  listCameraBackgrounds?: () => Promise<Array<{ id: string; name: string }>>
+  loadCameraBackground?: (
+    backgroundId: string,
+  ) => Promise<{ mimeType: string; bytes: ArrayBuffer } | null>
+  importCameraBackground?: () => Promise<{ id: string; name: string } | null>
+  deleteCameraBackground?: (backgroundId: string) => Promise<void>
   bonjour: {
     login: () => Promise<void>
     logout: () => Promise<void>
@@ -306,6 +323,9 @@ type CallApi = {
   onIce: (handler: (candidate: RTCIceCandidateInit) => void) => void
   onCameraMids: (handler: (mids: CallCameraMid[]) => void) => void
   onRequestSync: (handler: () => void) => void
+  sendMediaCommand: (request: unknown) => void
+  onMediaState: (handler: (state: unknown) => void) => void
+  onMediaResult: (handler: (result: unknown) => void) => void
 }
 
 declare global {

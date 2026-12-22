@@ -10,6 +10,7 @@ const LOOPBACK_RTC_CONFIG: RTCConfiguration = { iceServers: [] }
 
 export class CallLoopback {
   private pc: RTCPeerConnection | null = null
+  private sendersByPeer = new Map<string, RTCRtpSender>()
   private trackPeerIds = new Map<string, string>()
   private pendingIce: RTCIceCandidateInit[] = []
   private makingOffer = false
@@ -32,25 +33,32 @@ export class CallLoopback {
   async setVideoSources(sources: LoopbackTrackSource[]): Promise<void> {
     const pc = this.pc
     if (!pc) return
-    const wanted = new Set<string>()
+    const wanted = new Set(sources.map((source) => source.peerId))
     let changed = false
     for (const source of sources) {
-      for (const track of source.stream.getVideoTracks()) {
-        wanted.add(track.id)
-        this.trackPeerIds.set(track.id, source.peerId)
-        const already = pc.getSenders().some((sender) => sender.track?.id === track.id)
-        if (!already) {
-          pc.addTrack(track, source.stream)
-          changed = true
+      const track =
+        source.stream.getVideoTracks().find((item) => item.readyState !== 'ended') ?? null
+      const existing = this.sendersByPeer.get(source.peerId)
+      if (existing) {
+        if (existing.track?.id !== track?.id) {
+          const previousId = existing.track?.id
+          await existing.replaceTrack(track)
+          if (previousId) this.trackPeerIds.delete(previousId)
+          if (track) this.trackPeerIds.set(track.id, source.peerId)
         }
+        continue
       }
+      if (!track) continue
+      const sender = pc.addTrack(track, source.stream)
+      this.sendersByPeer.set(source.peerId, sender)
+      this.trackPeerIds.set(track.id, source.peerId)
+      changed = true
     }
-    for (const sender of pc.getSenders()) {
-      const track = sender.track
-      if (!track || track.kind !== 'video') continue
-      if (wanted.has(track.id)) continue
+    for (const [peerId, sender] of this.sendersByPeer) {
+      if (wanted.has(peerId)) continue
+      if (sender.track) this.trackPeerIds.delete(sender.track.id)
       pc.removeTrack(sender)
-      this.trackPeerIds.delete(track.id)
+      this.sendersByPeer.delete(peerId)
       changed = true
     }
     this.publishMids()
@@ -79,6 +87,7 @@ export class CallLoopback {
   close(): void {
     this.pc?.close()
     this.pc = null
+    this.sendersByPeer.clear()
     this.trackPeerIds.clear()
     this.pendingIce = []
     this.makingOffer = false
@@ -116,9 +125,11 @@ export class CallLoopback {
     const mids: CallCameraMid[] = []
     for (const transceiver of pc.getTransceivers()) {
       const track = transceiver.sender.track
-      if (!track || track.kind !== 'video' || !transceiver.mid) continue
-      const peerId = this.trackPeerIds.get(track.id)
-      if (!peerId) continue
+      const peerId = [...this.sendersByPeer.entries()].find(
+        ([, sender]) => sender === transceiver.sender,
+      )?.[0]
+      if (!peerId || !transceiver.mid) continue
+      if (track) this.trackPeerIds.set(track.id, peerId)
       mids.push({ mid: transceiver.mid, peerId })
     }
     window.KiwiApi.sendCallCameraMids?.(mids)

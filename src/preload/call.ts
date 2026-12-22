@@ -99,6 +99,17 @@ const CallApi = {
     ipcRenderer.removeAllListeners('call-request-sync')
     ipcRenderer.on('call-request-sync', () => handler())
   },
+  sendMediaCommand: (request: unknown): void => {
+    ipcRenderer.send('call-media-command', request)
+  },
+  onMediaState: (handler: (state: unknown) => void): void => {
+    ipcRenderer.removeAllListeners('call-media-state')
+    ipcRenderer.on('call-media-state', (_, state: unknown) => handler(state))
+  },
+  onMediaResult: (handler: (result: unknown) => void): void => {
+    ipcRenderer.removeAllListeners('call-media-result')
+    ipcRenderer.on('call-media-result', (_, result: unknown) => handler(result))
+  },
 }
 
 try {

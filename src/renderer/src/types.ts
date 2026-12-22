@@ -27,6 +27,9 @@ export type SettingsData = {
   mediaE2eeEnabled?: boolean
   cameraDeviceId?: string
   microphoneDeviceId?: string
+  audioOutputDeviceId?: string
+  cameraEffect?: import('../../shared/mediaSettings').CameraEffect
+  cameraEffectQuality?: import('../../shared/mediaSettings').CameraEffectQuality
   iceServers: IceServer[]
   bonjourEnabled?: boolean
   bonjourServerUrl?: string

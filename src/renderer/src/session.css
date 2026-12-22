@@ -656,6 +656,54 @@ button.menu-row:hover {
   overflow: hidden;
 }
 
+.media-split {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dock-btn-chevron {
+  width: 22px;
+}
+
+.media-pop {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(320px, 78vw);
+  padding: 10px;
+  gap: 8px;
+}
+
+.media-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.media-picker-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.media-picker-note,
+.media-picker-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.media-picker-error {
+  color: #ffb4b4;
+}
+
+.media-picker-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .invite-anchor,
 .lock-wrap {
   position: relative;
@@ -936,6 +984,11 @@ dialog.session-dialog.modal {
   display: flex;
   gap: 4px;
   -webkit-app-region: no-drag;
+}
+
+.call-media-pop {
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .call-grid {

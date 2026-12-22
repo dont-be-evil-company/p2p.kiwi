@@ -72,6 +72,19 @@ const unavailableDevice = (error: unknown): boolean =>
   error instanceof Error &&
   (error.name === 'OverconstrainedError' || error.name === 'NotFoundError')
 
+export const audioInputConstraints = (
+  deviceId: string | undefined | null,
+): MediaStreamConstraints => ({
+  video: false,
+  audio: mediaTrackConstraints(deviceId),
+})
+
+/** Opens the requested microphone. Live switching must not silently fall back. */
+export const openAudioInputExact = async (
+  deviceId: string | undefined | null,
+  getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>,
+): Promise<MediaStream> => getUserMedia(audioInputConstraints(deviceId))
+
 /** Opens the saved input, then the system default if that device cannot be opened. */
 export const openAudioInput = async (
   deviceId: string | undefined | null,
@@ -88,6 +101,15 @@ export const openAudioInput = async (
     return { stream: await getUserMedia({ video: false, audio: true }), usedDefault: true }
   }
 }
+
+export const openVideoInputExact = async (
+  deviceId: string | undefined | null,
+  getUserMedia: (constraints: MediaStreamConstraints) => Promise<MediaStream>,
+): Promise<MediaStream> =>
+  getUserMedia({
+    video: mediaTrackConstraints(deviceId),
+    audio: false,
+  })
 
 /** Native RTCSessionDescription stores type/sdp as prototype getters, so object spread drops them. */
 export const cloneSessionDescription = (

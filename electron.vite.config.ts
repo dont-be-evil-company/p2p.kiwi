@@ -26,6 +26,7 @@ export default defineConfig({
     plugins: [externalizeDepsPlugin()],
   },
   renderer: {
+    publicDir: 'public',
     build: {
       rollupOptions: {
         input: {

@@ -11,6 +11,7 @@ native/overlay-sidecar/c/wlr-layer-shell-client-protocol.h
 native/overlay-sidecar/c/viewporter-client-protocol.h
 native/overlay-sidecar/c/cursor_png.h
 native/overlay-sidecar/c/maple_mono.h
+src/renderer/public/mediapipe/
 .pnpm-store/
 bun.lock
 bun.lockb

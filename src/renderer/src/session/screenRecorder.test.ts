@@ -187,6 +187,23 @@ describe('ScreenRecorder', () => {
     expect(FakeAudioContext.latest?.closed).toBe(true)
   })
 
+  it('records cloned peer audio independently of playback sink routing', () => {
+    install()
+    const peer = new FakeTrack('audio', 'peer')
+    const playback = {
+      setSinkId: vi.fn(async (_deviceId: string) => undefined),
+      srcObject: { getAudioTracks: () => [peer] },
+    }
+    const recorder = new ScreenRecorder()
+    recorder.start(new FakeTrack('video', 'screen') as unknown as MediaStreamTrack)
+    recorder.setPeerAudio('peer-1', new FakeStream([peer]) as unknown as MediaStream)
+    void playback.setSinkId('spk-2')
+    const clone = FakeAudioContext.latest?.sources[0]?.stream.tracks[0]
+    expect(clone?.id).toBe('peer-clone')
+    expect(peer.stop).not.toHaveBeenCalled()
+    expect(clone?.stop).not.toHaveBeenCalled()
+  })
+
   it('renames a mixed peer without cloning again', () => {
     install()
     const recorder = new ScreenRecorder()

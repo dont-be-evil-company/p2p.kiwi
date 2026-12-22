@@ -3,10 +3,12 @@
 
   let {
     stream = null,
+    generation = 0,
     className = '',
     visualizerIsActive = $bindable(false)
   }: {
     stream?: MediaStream | null
+    generation?: number
     className?: string
     visualizerIsActive?: boolean
   } = $props()
@@ -114,6 +116,7 @@
   $effect(() => {
     const media = stream
     const node = canvas
+    void generation
     if (!media || !node) return undefined
     start(media)
     return stop

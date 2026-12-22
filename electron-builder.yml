@@ -13,6 +13,7 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
+  - out/renderer/mediapipe/**
 extraResources:
   - from: native/overlay-sidecar/dist
     to: sidecar

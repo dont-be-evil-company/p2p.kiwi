@@ -148,6 +148,73 @@ describe('PeerLink video senders', () => {
     expect(senders[1].replaceTrack).not.toHaveBeenCalled()
   })
 
+  it('reuses one microphone sender across live replacements', async () => {
+    const link = new PeerLink({
+      rtcConfig: { iceServers: [] },
+      localPeerId: 'local',
+      pendingId: 'pending',
+      isOfferer: true,
+      events,
+    })
+    const first = { id: 'mic-1', kind: 'audio', enabled: true } as MediaStreamTrack
+    const second = { id: 'mic-2', kind: 'audio', enabled: false } as MediaStreamTrack
+    const stream = { id: 'logical-mic' } as MediaStream
+    await link.setMicrophoneTrack(first, stream)
+    await link.setMicrophoneTrack(second, stream)
+    const senders = link.pc.getSenders()
+    expect(senders).toHaveLength(1)
+    expect(senders[0].replaceTrack).toHaveBeenCalledWith(second)
+    expect(link.getAdaptiveSenders().audio).toBe(senders[0])
+  })
+
+  it('reuses one camera sender and keeps the logical stream identity', async () => {
+    const attachSender = vi.fn(async () => undefined)
+    const link = new PeerLink({
+      rtcConfig: { iceServers: [] },
+      localPeerId: 'local',
+      pendingId: 'pending',
+      isOfferer: true,
+      events,
+    })
+    const first = { id: 'cam-1', kind: 'video' } as MediaStreamTrack
+    const second = { id: 'cam-2', kind: 'video' } as MediaStreamTrack
+    const stream = { id: 'logical-camera' } as MediaStream
+    await link.setCameraTrack(first, stream)
+    link.setMediaE2ee({ attachSender, attachReceiver: vi.fn() } as never)
+    await link.applyMediaE2ee()
+    await link.setCameraTrack(second, stream)
+    const senders = link.pc.getSenders()
+    expect(senders).toHaveLength(1)
+    expect(senders[0].replaceTrack).toHaveBeenCalledWith(second)
+    expect(attachSender).toHaveBeenCalledWith(
+      senders[0],
+      expect.objectContaining({ streamId: 'logical-camera', kind: 'camera' }),
+    )
+  })
+
+  it('does not restore a stale mute snapshot after e2ee hold', async () => {
+    const link = new PeerLink({
+      rtcConfig: { iceServers: [] },
+      localPeerId: 'local',
+      pendingId: 'pending',
+      isOfferer: true,
+      requireMediaE2ee: true,
+      events,
+    })
+    const mic = { id: 'mic', kind: 'audio', enabled: true } as MediaStreamTrack
+    const stream = { id: 'logical-mic' } as MediaStream
+    link.setMicrophonePublication(true)
+    await link.setMicrophoneTrack(mic, stream)
+    expect(mic.enabled).toBe(false)
+    link.setMicrophonePublication(false)
+    link.setMediaE2ee({
+      attachSender: vi.fn(async () => undefined),
+      attachReceiver: vi.fn(),
+    } as never)
+    await link.applyMediaE2ee()
+    expect(mic.enabled).toBe(false)
+  })
+
   it('applies media e2ee to remembered senders after setMediaE2ee', async () => {
     const attachSender = vi.fn(async () => undefined)
     const attachReceiver = vi.fn(async () => undefined)

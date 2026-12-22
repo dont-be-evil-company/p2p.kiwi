@@ -591,6 +591,86 @@ type RootTranslation = {
 	 */
 	default_media_device: string
 	/**
+	 * S​p​e​a​k​e​r
+	 */
+	audio_output_device: string
+	/**
+	 * T​h​i​s​ ​s​y​s​t​e​m​ ​c​a​n​n​o​t​ ​c​h​a​n​g​e​ ​t​h​e​ ​p​l​a​y​b​a​c​k​ ​d​e​v​i​c​e​.​ ​A​u​d​i​o​ ​s​t​a​y​s​ ​o​n​ ​t​h​e​ ​s​y​s​t​e​m​ ​d​e​f​a​u​l​t​.
+	 */
+	audio_output_unsupported: string
+	/**
+	 * u​n​a​v​a​i​l​a​b​l​e
+	 */
+	media_device_unavailable: string
+	/**
+	 * U​s​i​n​g​ ​a​ ​f​a​l​l​b​a​c​k​ ​d​e​v​i​c​e​ ​u​n​t​i​l​ ​t​h​e​ ​s​a​v​e​d​ ​o​n​e​ ​i​s​ ​a​v​a​i​l​a​b​l​e​ ​a​g​a​i​n​.
+	 */
+	media_effective_device: string
+	/**
+	 * R​e​f​r​e​s​h​ ​d​e​v​i​c​e​s
+	 */
+	media_refresh_devices: string
+	/**
+	 * S​h​o​w​ ​d​e​v​i​c​e​ ​n​a​m​e​s
+	 */
+	media_unlock_labels: string
+	/**
+	 * M​i​c​r​o​p​h​o​n​e​ ​l​e​v​e​l
+	 */
+	microphone_level: string
+	/**
+	 * B​a​c​k​g​r​o​u​n​d
+	 */
+	camera_background: string
+	/**
+	 * N​o​n​e
+	 */
+	camera_background_none: string
+	/**
+	 * S​o​f​t​ ​b​l​u​r
+	 */
+	camera_background_soft: string
+	/**
+	 * S​t​r​o​n​g​ ​b​l​u​r
+	 */
+	camera_background_strong: string
+	/**
+	 * I​m​p​o​r​t​ ​i​m​a​g​e
+	 */
+	camera_background_import: string
+	/**
+	 * R​e​m​o​v​e​ ​i​m​a​g​e
+	 */
+	camera_background_remove: string
+	/**
+	 * B​a​c​k​g​r​o​u​n​d​ ​e​f​f​e​c​t​s​ ​r​u​n​ ​o​n​ ​t​h​i​s​ ​c​o​m​p​u​t​e​r​.​ ​S​e​g​m​e​n​t​a​t​i​o​n​ ​i​s​ ​n​o​t​ ​a​ ​g​u​a​r​a​n​t​e​e​d​ ​p​r​i​v​a​c​y​ ​b​a​r​r​i​e​r​.
+	 */
+	camera_background_privacy: string
+	/**
+	 * B​a​c​k​g​r​o​u​n​d​ ​q​u​a​l​i​t​y
+	 */
+	camera_effect_quality: string
+	/**
+	 * A​u​t​o
+	 */
+	camera_effect_quality_auto: string
+	/**
+	 * L​o​w
+	 */
+	camera_effect_quality_low: string
+	/**
+	 * M​e​d​i​u​m
+	 */
+	camera_effect_quality_medium: string
+	/**
+	 * H​i​g​h
+	 */
+	camera_effect_quality_high: string
+	/**
+	 * A​u​d​i​o​ ​a​n​d​ ​c​a​m​e​r​a​ ​d​e​v​i​c​e​s
+	 */
+	media_devices: string
+	/**
 	 * E​n​d​-​t​o​-​e​n​d​ ​e​n​c​r​y​p​t​i​o​n
 	 */
 	e2ee_enabled: string
@@ -1532,6 +1612,86 @@ export type TranslationFunctions = {
 	 * System default
 	 */
 	default_media_device: () => LocalizedString
+	/**
+	 * Speaker
+	 */
+	audio_output_device: () => LocalizedString
+	/**
+	 * This system cannot change the playback device. Audio stays on the system default.
+	 */
+	audio_output_unsupported: () => LocalizedString
+	/**
+	 * unavailable
+	 */
+	media_device_unavailable: () => LocalizedString
+	/**
+	 * Using a fallback device until the saved one is available again.
+	 */
+	media_effective_device: () => LocalizedString
+	/**
+	 * Refresh devices
+	 */
+	media_refresh_devices: () => LocalizedString
+	/**
+	 * Show device names
+	 */
+	media_unlock_labels: () => LocalizedString
+	/**
+	 * Microphone level
+	 */
+	microphone_level: () => LocalizedString
+	/**
+	 * Background
+	 */
+	camera_background: () => LocalizedString
+	/**
+	 * None
+	 */
+	camera_background_none: () => LocalizedString
+	/**
+	 * Soft blur
+	 */
+	camera_background_soft: () => LocalizedString
+	/**
+	 * Strong blur
+	 */
+	camera_background_strong: () => LocalizedString
+	/**
+	 * Import image
+	 */
+	camera_background_import: () => LocalizedString
+	/**
+	 * Remove image
+	 */
+	camera_background_remove: () => LocalizedString
+	/**
+	 * Background effects run on this computer. Segmentation is not a guaranteed privacy barrier.
+	 */
+	camera_background_privacy: () => LocalizedString
+	/**
+	 * Background quality
+	 */
+	camera_effect_quality: () => LocalizedString
+	/**
+	 * Auto
+	 */
+	camera_effect_quality_auto: () => LocalizedString
+	/**
+	 * Low
+	 */
+	camera_effect_quality_low: () => LocalizedString
+	/**
+	 * Medium
+	 */
+	camera_effect_quality_medium: () => LocalizedString
+	/**
+	 * High
+	 */
+	camera_effect_quality_high: () => LocalizedString
+	/**
+	 * Audio and camera devices
+	 */
+	media_devices: () => LocalizedString
 	/**
 	 * End-to-end encryption
 	 */

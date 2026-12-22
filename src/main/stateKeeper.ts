@@ -1,7 +1,14 @@
 import { screen } from 'electron'
 import settings from 'electron-settings'
 import { DEFAULT_EMERGENCY_HOTKEY, type EmergencyHotkey } from '../shared/emergencyHotkey'
+import {
+  DEFAULT_MEDIA_SETTINGS,
+  mediaSettingsFromUnknown,
+  type CameraEffect,
+  type CameraEffectQuality,
+} from '../shared/mediaSettings'
 import { debounce } from './utils'
+import { SettingsStore } from './settingsStore'
 
 type IceServer = {
   urls: string
@@ -22,6 +29,9 @@ export type SettingsData = {
   mediaE2eeEnabled: boolean
   cameraDeviceId: string
   microphoneDeviceId: string
+  audioOutputDeviceId: string
+  cameraEffect: CameraEffect
+  cameraEffectQuality: CameraEffectQuality
   iceServers: IceServer[]
   bonjourEnabled: boolean
   bonjourServerUrl: string
@@ -32,7 +42,7 @@ export type SettingsData = {
 
 type Settings = {
   get: () => SettingsData
-  set: (data: SettingsData) => void
+  set: (data: SettingsData) => Promise<void>
 }
 
 type WindowState = {
@@ -55,9 +65,11 @@ const readStoredSettings = (stored: unknown): SettingsData => {
   const data: StoredSettings =
     stored && typeof stored === 'object' ? (stored as StoredSettings) : {}
   const { minimizeToTray: legacyMinimizeToTray, ...rest } = data
+  const media = mediaSettingsFromUnknown({ ...defaultSettings, ...rest })
   return {
     ...defaultSettings,
     ...rest,
+    ...media,
     minimizeOnClose:
       typeof rest.minimizeOnClose === 'boolean'
         ? rest.minimizeOnClose
@@ -76,8 +88,11 @@ export const defaultSettings: SettingsData = {
   debugLogsEnabled: false,
   e2eeEnabled: true,
   mediaE2eeEnabled: true,
-  cameraDeviceId: '',
-  microphoneDeviceId: '',
+  cameraDeviceId: DEFAULT_MEDIA_SETTINGS.cameraDeviceId,
+  microphoneDeviceId: DEFAULT_MEDIA_SETTINGS.microphoneDeviceId,
+  audioOutputDeviceId: DEFAULT_MEDIA_SETTINGS.audioOutputDeviceId,
+  cameraEffect: DEFAULT_MEDIA_SETTINGS.cameraEffect,
+  cameraEffectQuality: DEFAULT_MEDIA_SETTINGS.cameraEffectQuality,
   iceServers: [
     {
       urls: 'stun:stun.l.google.com:19302',
@@ -90,20 +105,30 @@ export const defaultSettings: SettingsData = {
   sessionDockEdge: 'bottom',
 }
 
-export const settingsKeeper = async (): Promise<Settings> => {
+const readLatestSettings = async (): Promise<SettingsData> => {
   const hasSettings = await settings.has('settings')
-  if (hasSettings) {
-    const data = await settings.get('settings')
-    return {
-      get: (): SettingsData => readStoredSettings(data),
-      set: (data: SettingsData) => settings.set('settings', data),
-    }
-  }
+  if (!hasSettings) return { ...defaultSettings }
+  return readStoredSettings(await settings.get('settings'))
+}
+
+export const settingsStore = new SettingsStore({
+  read: readLatestSettings,
+  write: async (data) => {
+    await settings.set('settings', data)
+  },
+})
+
+export const settingsKeeper = async (): Promise<Settings> => {
+  const data = await readLatestSettings()
   return {
-    get: (): SettingsData => defaultSettings,
-    set: (data: SettingsData) => settings.set('settings', data),
+    get: (): SettingsData => data,
+    set: async (next: SettingsData) => {
+      await settingsStore.replace(next)
+    },
   }
 }
+
+export const readSettings = async (): Promise<SettingsData> => settingsStore.read()
 
 export const windowStateKeeper = async (windowName: string): Promise<WindowStateKeeper> => {
   let window: Electron.BrowserWindow

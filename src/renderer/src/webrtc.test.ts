@@ -69,6 +69,41 @@ class MockRTCSessionDescription {
   }
 }
 
+class MockMediaStream {
+  id = `stream-${Math.random().toString(36).slice(2)}`
+  private tracks: MediaStreamTrack[]
+  constructor(tracks: MediaStreamTrack[] = []) {
+    this.tracks = [...tracks]
+  }
+  getTracks(): MediaStreamTrack[] {
+    return [...this.tracks]
+  }
+  getAudioTracks(): MediaStreamTrack[] {
+    return this.tracks.filter((track) => track.kind === 'audio')
+  }
+  getVideoTracks(): MediaStreamTrack[] {
+    return this.tracks.filter((track) => track.kind === 'video')
+  }
+  addTrack(track: MediaStreamTrack): void {
+    if (!this.tracks.includes(track)) this.tracks.push(track)
+  }
+  removeTrack(track: MediaStreamTrack): void {
+    this.tracks = this.tracks.filter((item) => item !== track)
+  }
+}
+
+const mockAudioTrack = (id = 'audio') =>
+  ({
+    id,
+    kind: 'audio',
+    enabled: true,
+    readyState: 'live',
+    stop: vi.fn(),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    getSettings: () => ({ deviceId: 'mic-1' }),
+  }) as unknown as MediaStreamTrack
+
 const getSettings = vi.fn(async () => ({
   username: 'Kiwi',
   foregroundColor: '#1a1a1a',
@@ -81,6 +116,9 @@ const getSettings = vi.fn(async () => ({
   mediaE2eeEnabled: false,
   cameraDeviceId: '',
   microphoneDeviceId: '',
+  audioOutputDeviceId: '',
+  cameraEffect: { mode: 'none' as const },
+  cameraEffectQuality: 'auto' as const,
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 }))
 
@@ -113,24 +151,26 @@ beforeEach(() => {
       sendCallCameraMids: vi.fn(),
       sendCallChat: vi.fn(),
       sendCallPeers: vi.fn(),
+      sendCallMediaState: vi.fn(),
+      sendCallMediaResult: vi.fn(),
+      patchMediaSettings: vi.fn(async () => undefined),
+      listCameraBackgrounds: vi.fn(async () => []),
       bonjour: {
         hangup: vi.fn(async () => undefined),
       },
     },
   })
+  vi.stubGlobal('MediaStream', MockMediaStream)
   vi.stubGlobal('navigator', {
     mediaDevices: {
+      enumerateDevices: vi.fn(async () => []),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
       getDisplayMedia: vi.fn(async () => ({
         getVideoTracks: () => [{ enabled: true, stop: vi.fn(), addEventListener: vi.fn() }],
         getTracks: () => [{ enabled: true, stop: vi.fn(), addEventListener: vi.fn() }],
       })),
-      getUserMedia: vi.fn(async () => ({
-        getAudioTracks: () => [
-          { enabled: true, stop: vi.fn(), id: 'audio', addEventListener: vi.fn() },
-        ],
-        getVideoTracks: () => [],
-        getTracks: () => [{ enabled: true, stop: vi.fn(), id: 'audio', addEventListener: vi.fn() }],
-      })),
+      getUserMedia: vi.fn(async () => new MockMediaStream([mockAudioTrack()])),
     },
   })
   vi.stubGlobal('document', {
@@ -262,6 +302,9 @@ describe('WebRTCSession', () => {
       mediaE2eeEnabled: false,
       cameraDeviceId: '',
       microphoneDeviceId: 'missing-mic',
+      audioOutputDeviceId: '',
+      cameraEffect: { mode: 'none' as const },
+      cameraEffectQuality: 'auto' as const,
       iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
     })
     const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
@@ -270,16 +313,13 @@ describe('WebRTCSession', () => {
         error.name = 'OverconstrainedError'
         throw error
       }
-      return {
-        getAudioTracks: () => [
-          { enabled: true, stop: vi.fn(), id: 'audio', addEventListener: vi.fn() },
-        ],
-        getVideoTracks: () => [],
-        getTracks: () => [{ enabled: true, stop: vi.fn(), id: 'audio', addEventListener: vi.fn() }],
-      }
+      return new MockMediaStream([mockAudioTrack()])
     })
     vi.stubGlobal('navigator', {
       mediaDevices: {
+        enumerateDevices: vi.fn(async () => []),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
         getDisplayMedia: vi.fn(),
         getUserMedia,
       },
@@ -323,6 +363,9 @@ describe('WebRTCSession', () => {
       mediaE2eeEnabled: true,
       cameraDeviceId: '',
       microphoneDeviceId: '',
+      audioOutputDeviceId: '',
+      cameraEffect: { mode: 'none' as const },
+      cameraEffectQuality: 'auto' as const,
       iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
     })
     const { WebRTCSession } = await import('./webrtc.svelte')
@@ -416,5 +459,59 @@ describe('WebRTCSession', () => {
     sent.length = 0
     emitIce(peerConnections[0], 'after-hangup')
     expect(sent).toEqual([{ callId: 'call-1', type: 'ice' }])
+  })
+
+  it('keeps the logical microphone stream id across a live device switch', async () => {
+    const { WebRTCSession } = await import('./webrtc.svelte')
+    const session = new WebRTCSession()
+    const video = document.createElement('video') as HTMLVideoElement
+    await session.Setup(video)
+    const logicalId = session.GetAudioStream()?.id
+    expect(logicalId).toBeTruthy()
+    await session.setMicrophoneDevice('')
+    expect(session.GetAudioStream()?.id).toBe(logicalId)
+  })
+
+  it('keeps the logical camera stream id after disable and re-enable', async () => {
+    let cameraSeq = 0
+    vi.stubGlobal('navigator', {
+      mediaDevices: {
+        enumerateDevices: vi.fn(async () => []),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        getDisplayMedia: vi.fn(),
+        getUserMedia: vi.fn(async (constraints: MediaStreamConstraints) => {
+          if (constraints.video) {
+            cameraSeq += 1
+            return new MockMediaStream([
+              {
+                id: `cam-${cameraSeq}`,
+                kind: 'video',
+                enabled: true,
+                readyState: 'live',
+                stop: vi.fn(),
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+                getSettings: () => ({ deviceId: 'cam-1' }),
+              } as unknown as MediaStreamTrack,
+            ])
+          }
+          return new MockMediaStream([mockAudioTrack()])
+        }),
+      },
+    })
+    const { WebRTCSession } = await import('./webrtc.svelte')
+    const session = new WebRTCSession()
+    const video = document.createElement('video') as HTMLVideoElement
+    await session.Setup(video)
+    const firstId = (session as unknown as { cameraSendStreamId: string }).cameraSendStreamId
+    expect(firstId).toBeTruthy()
+    await session.ToggleCamera()
+    expect(session.cameraActive).toBe(true)
+    await session.ToggleCamera()
+    expect(session.cameraActive).toBe(false)
+    await session.ToggleCamera()
+    expect(session.cameraActive).toBe(true)
+    expect((session as unknown as { cameraSendStreamId: string }).cameraSendStreamId).toBe(firstId)
   })
 })

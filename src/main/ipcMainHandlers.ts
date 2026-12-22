@@ -1,7 +1,21 @@
 import type { SettingsData } from './stateKeeper'
 import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import { createCallOverlayWindow } from './callOverlay'
-import { settingsKeeper } from './stateKeeper'
+import { readSettings, settingsKeeper, settingsStore } from './stateKeeper'
+import { validateMediaSettingsPatch } from '../shared/mediaSettings'
+import { validateSettingsPatch } from './settingsPatch'
+import {
+  deleteCameraBackground,
+  importCameraBackground,
+  listCameraBackgrounds,
+  loadCameraBackground,
+} from './cameraBackgrounds'
+import {
+  isCallMainSender,
+  isCallOverlaySender,
+  parseCallMediaCommandRequest,
+} from '../shared/callMedia'
+import { isBackgroundId } from '../shared/mediaSettings'
 import { OverlayBridge } from './sidecar/overlayBridge'
 import { createAppSidecarManager } from './sidecar/sidecarManager'
 import {
@@ -80,10 +94,10 @@ export const ipcMainHandlersInit = (): void => {
   })
 
   const fromCallOverlay = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
-    Boolean(callOverlayWindow && event.sender.id === callOverlayWindow.webContents.id)
+    isCallOverlaySender(event.sender.id, callOverlayWindow?.webContents.id)
 
   const fromCallMain = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): boolean =>
-    Boolean(callMainWindow && event.sender.id === callMainWindow.webContents.id)
+    isCallMainSender(event.sender.id, callMainWindow?.webContents.id)
 
   const fromMainSession = (event: Electron.IpcMainInvokeEvent): boolean => {
     if (fromCallOverlay(event)) return false
@@ -282,10 +296,12 @@ export const ipcMainHandlersInit = (): void => {
     }
     setLocalKeyCapture(wc, true, { forward: !sidecarOk })
   })
-  ipcMain.handle('updateSettings', async (_, settings): Promise<void> => {
-    const settingsKeeperInstance = await settingsKeeper()
-    settingsKeeperInstance.set(settings)
+  const applySettingsSideEffects = async (
+    settings: SettingsData,
+    mediaOnly: boolean,
+  ): Promise<void> => {
     emitSettingsSaved(settings)
+    if (mediaOnly) return
     sidecarManager.setDebugLogs(Boolean(settings?.debugLogsEnabled))
     if (isEmergencyHotkey(settings?.emergencyHotkey)) {
       remoteControlBridge.setHotkey(settings.emergencyHotkey)
@@ -293,10 +309,43 @@ export const ipcMainHandlersInit = (): void => {
     if (settings?.bonjourEnabled && settings?.bonjourServerUrl) {
       await bonjourClient.configured(String(settings.bonjourServerUrl))
     }
+  }
+  ipcMain.handle('updateSettings', async (_, settings): Promise<SettingsData> => {
+    const validated = validateSettingsPatch(settings)
+    if (!validated.ok) throw new Error(validated.error)
+    const result = await settingsStore.replace({
+      ...(await readSettings()),
+      ...validated.patch,
+    } as SettingsData)
+    await applySettingsSideEffects(result.settings, false)
+    return result.settings
+  })
+  ipcMain.handle('patchSettings', async (_, patch: unknown): Promise<SettingsData> => {
+    const validated = validateSettingsPatch(patch)
+    if (!validated.ok) throw new Error(validated.error)
+    const result = await settingsStore.patch(validated.patch)
+    await applySettingsSideEffects(result.settings, result.mediaOnly)
+    return result.settings
+  })
+  ipcMain.handle('patchMediaSettings', async (_, patch: unknown): Promise<SettingsData> => {
+    const validated = validateMediaSettingsPatch(patch)
+    if (!validated.ok) throw new Error(validated.error)
+    const result = await settingsStore.patchMedia(validated.patch)
+    await applySettingsSideEffects(result.settings, true)
+    return result.settings
   })
   ipcMain.handle('getSettings', async (): Promise<SettingsData> => {
-    const settingsKeeperInstance = await settingsKeeper()
-    return settingsKeeperInstance.get()
+    return readSettings()
+  })
+  ipcMain.handle('listCameraBackgrounds', async () => listCameraBackgrounds())
+  ipcMain.handle('loadCameraBackground', async (_, backgroundId: unknown) => {
+    if (!isBackgroundId(backgroundId)) return null
+    return loadCameraBackground(backgroundId)
+  })
+  ipcMain.handle('importCameraBackground', async () => importCameraBackground())
+  ipcMain.handle('deleteCameraBackground', async (_, backgroundId: unknown) => {
+    if (!isBackgroundId(backgroundId)) throw new Error('invalid background id')
+    await deleteCameraBackground(backgroundId)
   })
   ipcMain.handle('getAppVersion', (): string => {
     return app.getVersion()
@@ -378,6 +427,20 @@ export const ipcMainHandlersInit = (): void => {
   ipcMain.on('call-camera-mids', (event, mids: unknown) => {
     if (!fromCallMain(event)) return
     callOverlayWindow?.webContents.send('call-camera-mids', mids)
+  })
+  ipcMain.on('call-media-command', (event, payload: unknown) => {
+    if (!fromCallOverlay(event)) return
+    const request = parseCallMediaCommandRequest(payload)
+    if (!request) return
+    callMainWindow?.webContents.send('call-media-command', request)
+  })
+  ipcMain.on('call-media-state', (event, state: unknown) => {
+    if (!fromCallMain(event)) return
+    callOverlayWindow?.webContents.send('call-media-state', state)
+  })
+  ipcMain.on('call-media-result', (event, result: unknown) => {
+    if (!fromCallMain(event)) return
+    callOverlayWindow?.webContents.send('call-media-result', result)
   })
 
   ipcMain.handle('bonjour:login', async () => {

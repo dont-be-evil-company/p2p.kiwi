@@ -12,6 +12,7 @@ import {
   mayBeConnectionString,
   mediaTrackConstraints,
   openAudioInput,
+  openAudioInputExact,
   cloneForIpc,
   ConnectionType,
   debounce,
@@ -466,6 +467,18 @@ describe('openAudioInput', () => {
     const opened = await openAudioInput('missing', getUserMedia)
     expect(opened).toEqual({ stream, usedDefault: true })
     expect(getUserMedia).toHaveBeenLastCalledWith({ video: false, audio: true })
+  })
+
+  it('does not fall back when opening an explicit live microphone selection', async () => {
+    const getUserMedia = vi.fn(async () => {
+      const error = new Error('overconstrained')
+      error.name = 'OverconstrainedError'
+      throw error
+    })
+    await expect(openAudioInputExact('missing', getUserMedia)).rejects.toMatchObject({
+      name: 'OverconstrainedError',
+    })
+    expect(getUserMedia).toHaveBeenCalledTimes(1)
   })
 })
 

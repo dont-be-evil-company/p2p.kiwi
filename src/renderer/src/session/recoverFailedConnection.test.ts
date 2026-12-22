@@ -70,6 +70,6 @@ describe('recoverFailedConnection', () => {
     expect(appState.sessionSource).toBeNull()
     expect(appState.isHosting).toBe(false)
     expect(sessionRoom.isLive).toBe(false)
-    expect(toggles).toEqual([false])
+    expect(toggles).toEqual([false, false])
   })
 })

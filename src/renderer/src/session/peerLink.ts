@@ -79,9 +79,12 @@ export class PeerLink {
   private closed = false
   private displaySender: RTCRtpSender | null = null
   private cameraSender: RTCRtpSender | null = null
+  private microphoneSender: RTCRtpSender | null = null
   private mediaE2ee: MediaE2EE | null
   private requireMediaE2ee: boolean
   private heldEnabled = new WeakMap<MediaStreamTrack, boolean>()
+  private microphonePublication = true
+  private cameraPublication = true
   private extraSenders = new Map<RTCRtpSender, MediaStreamIdentity>()
   private extraReceivers: Array<{
     receiver: RTCRtpReceiver
@@ -320,6 +323,8 @@ export class PeerLink {
     if (existing) return existing
     const sender = this.pc.addTrack(track, stream)
     if (track.kind === 'audio') {
+      this.microphoneSender = sender
+      this.applyPublication(track, this.microphonePublication)
       void this.attachSender(sender, {
         sender: this.localPeerId,
         kind: 'audio',
@@ -327,6 +332,44 @@ export class PeerLink {
       })
     }
     return sender
+  }
+
+  setMicrophonePublication(enabled: boolean): void {
+    this.microphonePublication = enabled
+    this.applyPublication(this.microphoneSender?.track ?? null, enabled)
+  }
+
+  setCameraPublication(enabled: boolean): void {
+    this.cameraPublication = enabled
+    this.applyPublication(this.cameraSender?.track ?? null, enabled)
+  }
+
+  async setMicrophoneTrack(
+    track: MediaStreamTrack | null,
+    stream: MediaStream | null,
+  ): Promise<void> {
+    if (this.microphoneSender) {
+      await this.microphoneSender.replaceTrack(track)
+      this.applyPublication(track, this.microphonePublication)
+      if (track && stream) {
+        await this.attachSender(this.microphoneSender, {
+          sender: this.localPeerId,
+          kind: 'audio',
+          streamId: stream.id,
+        })
+      }
+      return
+    }
+    if (track && stream) {
+      const sender = this.pc.addTrack(track, stream)
+      this.microphoneSender = sender
+      this.applyPublication(track, this.microphonePublication)
+      await this.attachSender(sender, {
+        sender: this.localPeerId,
+        kind: 'audio',
+        streamId: stream.id,
+      })
+    }
   }
 
   async setVideoTrack(track: MediaStreamTrack | null, stream: MediaStream | null): Promise<void> {
@@ -346,14 +389,7 @@ export class PeerLink {
     camera: RTCRtpSender | null
     audio: RTCRtpSender | null
   } {
-    const audioFromIdentity = [...this.extraSenders.entries()].find(
-      ([, identity]) => identity.kind === 'audio',
-    )?.[0]
-    const audio =
-      audioFromIdentity ??
-      this.pc.getSenders().find((sender) => sender.track?.kind === 'audio') ??
-      null
-    return { display: this.displaySender, camera: this.cameraSender, audio }
+    return { display: this.displaySender, camera: this.cameraSender, audio: this.microphoneSender }
   }
 
   async collectAdaptiveStats(): Promise<RTCStatsReport | null> {
@@ -425,6 +461,7 @@ export class PeerLink {
     const existing = kind === 'display' ? this.displaySender : this.cameraSender
     if (existing) {
       await existing.replaceTrack(track)
+      if (kind === 'camera') this.applyPublication(track, this.cameraPublication)
       if (track && stream) {
         await this.attachSender(existing, {
           sender: this.localPeerId,
@@ -455,6 +492,7 @@ export class PeerLink {
       const sender = this.pc.addTrack(track, stream)
       if (kind === 'display') this.displaySender = sender
       else this.cameraSender = sender
+      if (kind === 'camera') this.applyPublication(track, this.cameraPublication)
       await this.attachSender(sender, {
         sender: this.localPeerId,
         kind: kind === 'display' ? 'screen' : 'camera',
@@ -713,8 +751,26 @@ export class PeerLink {
 
   private releaseHeldTrack(track: MediaStreamTrack | null): void {
     if (!track || !this.heldEnabled.has(track)) return
-    track.enabled = this.heldEnabled.get(track) ?? false
+    const held = this.heldEnabled.get(track) ?? false
     this.heldEnabled.delete(track)
+    if (this.microphoneSender?.track === track) {
+      track.enabled = this.microphonePublication
+      return
+    }
+    if (this.cameraSender?.track === track) {
+      track.enabled = this.cameraPublication
+      return
+    }
+    track.enabled = held
+  }
+
+  private applyPublication(track: MediaStreamTrack | null, enabled: boolean): void {
+    if (!track) return
+    if (this.heldEnabled.has(track)) {
+      track.enabled = false
+      return
+    }
+    track.enabled = enabled
   }
 
   private async pushSender(sender: RTCRtpSender, identity: MediaStreamIdentity): Promise<void> {

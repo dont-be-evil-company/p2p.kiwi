@@ -11,6 +11,7 @@
     "out/**",
     "src/i18n/i18n-svelte.ts",
     "src/i18n/i18n-types.ts",
-    "src/i18n/i18n-util.*"
+    "src/i18n/i18n-util.*",
+    "src/renderer/public/mediapipe/**"
   ]
 }
