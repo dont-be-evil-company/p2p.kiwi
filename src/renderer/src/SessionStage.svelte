@@ -489,10 +489,13 @@
     node: HTMLVideoElement,
     stream: MediaStream,
   ): { update: (next: MediaStream) => void; destroy: () => void } => {
-    node.srcObject = stream
-    void node.play?.().catch(() => undefined)
+    if (node.srcObject !== stream) {
+      node.srcObject = stream
+      void node.play?.().catch(() => undefined)
+    }
     return {
       update(next: MediaStream) {
+        if (node.srcObject === next) return
         node.srcObject = next
         void node.play?.().catch(() => undefined)
       },

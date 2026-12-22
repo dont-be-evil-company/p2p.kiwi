@@ -29,7 +29,7 @@ export class CameraCompositor {
 
   constructor() {
     this.canvas = document.createElement('canvas')
-    const ctx = this.canvas.getContext('2d', { alpha: false })
+    const ctx = this.canvas.getContext('2d', { alpha: true })
     if (!ctx) throw new Error('camera compositor unavailable')
     this.ctx = ctx
   }
@@ -54,28 +54,16 @@ export class CameraCompositor {
     this.resize(width, height)
     this.ctx.save()
     this.ctx.clearRect(0, 0, width, height)
-    if (frame.effect.mode === 'image' && (frame.background || this.backgroundBitmap)) {
-      this.drawCover(frame.background ?? this.backgroundBitmap!, width, height)
-    } else if (frame.effect.mode === 'blur') {
-      this.ctx.filter = `blur(${blurPx}px)`
-      this.ctx.drawImage(frame.source, 0, 0, width, height)
-      this.ctx.filter = 'none'
-    } else {
-      this.ctx.drawImage(frame.source, 0, 0, width, height)
-    }
+    this.ctx.drawImage(frame.source, 0, 0, width, height)
 
     if (frame.mask && frame.effect.mode !== 'none') {
       this.ctx.globalCompositeOperation = 'destination-in'
       this.ctx.drawImage(frame.mask, 0, 0, width, height)
       this.ctx.globalCompositeOperation = 'destination-over'
-      if (frame.effect.mode === 'image' && (frame.background || this.backgroundBitmap)) {
-        this.drawCover(frame.background ?? this.backgroundBitmap!, width, height)
-      } else if (frame.effect.mode === 'blur') {
-        this.ctx.filter = `blur(${blurPx}px)`
-        this.ctx.drawImage(frame.source, 0, 0, width, height)
-        this.ctx.filter = 'none'
-      }
+      this.drawBackground(frame, blurPx)
       this.ctx.globalCompositeOperation = 'source-over'
+    } else if (frame.effect.mode !== 'none') {
+      this.drawBackground(frame, blurPx)
     }
     this.ctx.restore()
   }
@@ -90,6 +78,19 @@ export class CameraCompositor {
   dispose(): void {
     this.backgroundBitmap?.close()
     this.backgroundBitmap = null
+  }
+
+  private drawBackground(frame: CompositeFrame, blurPx: number): void {
+    const { width, height } = frame
+    if (frame.effect.mode === 'image' && (frame.background || this.backgroundBitmap)) {
+      this.drawCover(frame.background ?? this.backgroundBitmap!, width, height)
+      return
+    }
+    if (frame.effect.mode === 'blur') {
+      this.ctx.filter = `blur(${blurPx}px)`
+      this.ctx.drawImage(frame.source, 0, 0, width, height)
+      this.ctx.filter = 'none'
+    }
   }
 
   private drawCover(image: CanvasImageSource, width: number, height: number): void {

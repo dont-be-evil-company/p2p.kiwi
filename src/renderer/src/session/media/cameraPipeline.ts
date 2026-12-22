@@ -17,7 +17,6 @@ import {
   budgetFromCpuCeiling,
   clampQuality,
   initialAdaptiveQuality,
-  QUALITY_PROFILES,
   stepAdaptiveQuality,
   type AdaptiveQualityState,
 } from './camera/performance'
@@ -31,6 +30,7 @@ export class CameraPipeline {
   private physicalStream: MediaStream | null = null
   private processedTrack: MediaStreamTrack | null = null
   private processor: CameraEffectProcessor | null = null
+  private processorStarted = false
   private generation = 0
   private enabled = false
   private effect: CameraEffect = { mode: 'none' }
@@ -159,10 +159,7 @@ export class CameraPipeline {
     if (this.physicalStream) this.detachEnded(this.physicalStream)
     stopStreamTracks(this.physicalStream)
     this.physicalStream = null
-    if (this.processedTrack) {
-      this.processedTrack.stop()
-      this.processedTrack = null
-    }
+    this.stopProcessedTrack()
     replaceStreamTrack(this.outputStream, null, 'video')
     this.trackGeneration += 1
     this.state = 'idle'
@@ -193,17 +190,17 @@ export class CameraPipeline {
 
   private async publishOutput(source: MediaStreamTrack, generation: number): Promise<void> {
     if (!effectNeedsProcessing(this.effect)) {
-      await this.releaseProcessor()
-      if (this.processedTrack) {
-        this.processedTrack.stop()
-        this.processedTrack = null
-      }
       replaceStreamTrack(this.outputStream, source, 'video')
+      await this.releaseProcessor()
+      this.stopProcessedTrack()
       this.trackGeneration += 1
       return
     }
 
-    replaceStreamTrack(this.outputStream, await this.placeholderTrack(), 'video')
+    const current = this.getOutputTrack()
+    if (current !== this.processedTrack) {
+      replaceStreamTrack(this.outputStream, source, 'video')
+    }
     try {
       if (!this.processor) this.processor = await loadCameraEffectProcessor()
       if (this.effect.mode === 'image' && this.loadBackground) {
@@ -213,7 +210,11 @@ export class CameraPipeline {
       }
       this.refreshQuality()
       let processed: MediaStreamTrack
-      if (this.processedTrack && this.processor) {
+      if (
+        this.processorStarted &&
+        this.processedTrack &&
+        this.processedTrack.readyState !== 'ended'
+      ) {
         await this.processor.setSource(source)
         await this.processor.setEffect(this.effect)
         this.processor.setQuality(this.effectiveQuality)
@@ -221,6 +222,7 @@ export class CameraPipeline {
       } else {
         processed = await this.processor.start(source, this.effect, this.effectiveQuality)
         this.processedTrack = processed
+        this.processorStarted = true
       }
       if (
         this.generation !== generation &&
@@ -233,29 +235,19 @@ export class CameraPipeline {
       this.trackGeneration += 1
     } catch (error) {
       this.onProcessingFailed?.(error)
-      replaceStreamTrack(this.outputStream, await this.placeholderTrack(), 'video')
+      replaceStreamTrack(this.outputStream, source, 'video')
+      await this.releaseProcessor()
+      this.stopProcessedTrack()
       this.trackGeneration += 1
       throw error
     }
   }
 
-  private async placeholderTrack(): Promise<MediaStreamTrack> {
-    if (this.processedTrack && this.processedTrack.readyState !== 'ended')
-      return this.processedTrack
-    const canvas = document.createElement('canvas')
-    canvas.width = 640
-    canvas.height = 360
-    const ctx = canvas.getContext('2d')
-    if (ctx) {
-      ctx.fillStyle = '#1c1c20'
-      ctx.fillRect(0, 0, canvas.width, canvas.height)
-    }
-    const track = canvas
-      .captureStream?.(QUALITY_PROFILES[this.effectiveQuality].outputFps)
-      .getVideoTracks()[0]
-    if (!track) throw new Error('placeholder camera track missing')
-    this.processedTrack = track
-    return track
+  private stopProcessedTrack(): void {
+    if (!this.processedTrack) return
+    this.processedTrack.stop()
+    this.processedTrack = null
+    this.processorStarted = false
   }
 
   private bindEnded(stream: MediaStream): void {
@@ -275,6 +267,7 @@ export class CameraPipeline {
   }
 
   private async releaseProcessor(): Promise<void> {
+    this.processorStarted = false
     if (!this.processor) return
     await this.processor.stop()
     this.processor = null

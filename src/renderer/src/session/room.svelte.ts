@@ -247,6 +247,7 @@ export class Room {
   private remoteVideoByStreamId = new Map<string, { peerId: string; stream: MediaStream }>()
   private remoteCameraState = new Map<string, { enabled: boolean; streamId: string }>()
   private remoteCameraStreams = new Map<string, MediaStream>()
+  private remoteCameraStreamIds = new Map<string, string>()
   private remoteAudioElements = new Map<string, HTMLAudioElement>()
   private screenRecorder: ScreenRecorder | null = null
   private recordingFromPresenter = false
@@ -265,6 +266,10 @@ export class Room {
   private lastCopiedPendingId: string | null = null
   private callIpcBound = false
   private overlayOpen = false
+  private lastOverlayPeers = ''
+  private lastOverlayChat = ''
+  private lastOverlayMedia = ''
+  private lastOverlaySources = ''
   private readonly loopback = new CallLoopback()
   private crypto: RoomCrypto | null = null
   private mediaE2ee: MediaE2EE | null = null
@@ -3192,11 +3197,23 @@ export class Room {
       camera: cam,
       isPresenter: peerId === this.presenterId,
       existingDisplayStreamId: this.remoteVideoStreams.get(peerId)?.id ?? null,
+      previousCameraStreamId: this.remoteCameraStreamIds.get(peerId) ?? null,
     })
     const cameraEntry = entries.find(([streamId]) => streamId === picked.cameraStreamId)
     const displayEntry = entries.find(([streamId]) => streamId === picked.displayStreamId)
-    if (cameraEntry) this.remoteCameraStreams.set(peerId, cameraEntry[1].stream)
-    else this.remoteCameraStreams.delete(peerId)
+    if (cameraEntry) {
+      this.remoteCameraStreams.set(peerId, cameraEntry[1].stream)
+      this.remoteCameraStreamIds.set(peerId, cameraEntry[0])
+    } else this.remoteCameraStreams.delete(peerId)
+    if (
+      cam?.enabled &&
+      peerId === this.presenterId &&
+      !cameraEntry &&
+      displayEntry &&
+      entries.length === 1
+    ) {
+      this.remoteCameraStreamIds.set(peerId, displayEntry[0])
+    }
     if (displayEntry) this.remoteVideoStreams.set(peerId, displayEntry[1].stream)
     else this.remoteVideoStreams.delete(peerId)
     this.attachPresenterVideo()
@@ -3361,6 +3378,7 @@ export class Room {
       if (this.isPresenter) void this.syncSidecarArm()
       this.remoteVideoStreams.delete(peerId)
       this.remoteCameraStreams.delete(peerId)
+      this.remoteCameraStreamIds.delete(peerId)
       this.remoteCameraState.delete(peerId)
       for (const [streamId, entry] of this.remoteVideoByStreamId) {
         if (entry.peerId === peerId) this.remoteVideoByStreamId.delete(streamId)
@@ -4244,9 +4262,11 @@ export class Room {
     this.remoteVideoStreams.clear()
     this.remoteVideoByStreamId.clear()
     this.remoteCameraStreams.clear()
+    this.remoteCameraStreamIds.clear()
     this.remoteCameraState.clear()
     this.cameraPreviews = []
     this.overlayOpen = false
+    this.resetOverlaySync()
     this.loopback.close()
     window.KiwiApi.toggleCallOverlay?.(false)
     for (const audio of this.remoteAudioElements.values()) {
@@ -4327,6 +4347,7 @@ export class Room {
     this.callIpcBound = true
     window.KiwiApi.onCallOverlayClosed?.(() => {
       this.overlayOpen = false
+      this.resetOverlaySync()
       this.loopback.close()
     })
     window.KiwiApi.onCallOverlayReady?.(() => {
@@ -4351,6 +4372,7 @@ export class Room {
 
   private async onCallOverlayReady(): Promise<void> {
     this.overlayOpen = true
+    this.resetOverlaySync()
     await this.loopback.start()
     this.syncCallOverlay()
   }
@@ -4406,12 +4428,18 @@ export class Room {
     this.chatMessages = next.length > CHAT_MAX_MESSAGES ? next.slice(-CHAT_MAX_MESSAGES) : next
   }
 
+  private hasLiveVideoTrack(stream: MediaStream | null | undefined): boolean {
+    return Boolean(stream?.getVideoTracks().some((track) => track.readyState !== 'ended'))
+  }
+
   private cameraSources(): Array<{ peerId: string; stream: MediaStream }> {
     const sources: Array<{ peerId: string; stream: MediaStream }> = []
-    if (this.cameraStream) {
+    if (this.cameraActive && this.hasLiveVideoTrack(this.cameraStream) && this.cameraStream) {
       sources.push({ peerId: this.localPeerId, stream: this.cameraStream })
     }
     for (const [peerId, stream] of this.remoteCameraStreams) {
+      if (!this.remoteCameraState.get(peerId)?.enabled) continue
+      if (!this.hasLiveVideoTrack(stream)) continue
       sources.push({ peerId, stream })
     }
     return sources
@@ -4431,13 +4459,56 @@ export class Room {
     }))
   }
 
+  private resetOverlaySync(): void {
+    this.lastOverlayPeers = ''
+    this.lastOverlayChat = ''
+    this.lastOverlayMedia = ''
+    this.lastOverlaySources = ''
+  }
+
+  private cameraPreviewSignature(sources: Array<{ peerId: string; stream: MediaStream }>): string {
+    return sources
+      .map((source) => {
+        const track =
+          source.stream.getVideoTracks().find((item) => item.readyState !== 'ended') ??
+          source.stream.getVideoTracks()[0]
+        return `${source.peerId}:${source.stream.id}:${track?.id ?? ''}`
+      })
+      .join('|')
+  }
+
   private syncCallOverlay(): void {
-    this.cameraPreviews = this.cameraSources()
-    if (!this.overlayOpen) return
-    window.KiwiApi.sendCallPeers?.(cloneForIpc(this.callPeerInfos()))
-    window.KiwiApi.sendCallChat?.(cloneForIpc(this.chatMessages))
-    window.KiwiApi.sendCallMediaState?.(cloneForIpc(this.mediaState))
-    void this.loopback.setVideoSources(this.cameraSources())
+    const sources = this.cameraSources()
+    const sourceSignature = this.cameraPreviewSignature(sources)
+    if (sourceSignature !== this.lastOverlaySources) {
+      this.cameraPreviews = sources
+    }
+    if (!this.overlayOpen) {
+      this.lastOverlaySources = sourceSignature
+      return
+    }
+    const peers = cloneForIpc(this.callPeerInfos())
+    const chat = cloneForIpc(this.chatMessages)
+    const media = cloneForIpc(this.mediaState)
+    const peersSignature = JSON.stringify(peers)
+    const chatSignature = JSON.stringify(chat)
+    const mediaSignature = JSON.stringify(media)
+    if (peersSignature !== this.lastOverlayPeers) {
+      this.lastOverlayPeers = peersSignature
+      window.KiwiApi.sendCallPeers?.(peers)
+    }
+    if (chatSignature !== this.lastOverlayChat) {
+      this.lastOverlayChat = chatSignature
+      window.KiwiApi.sendCallChat?.(chat)
+    }
+    if (mediaSignature !== this.lastOverlayMedia) {
+      this.lastOverlayMedia = mediaSignature
+      window.KiwiApi.sendCallMediaState?.(media)
+    }
+    if (sourceSignature !== this.lastOverlaySources) {
+      this.lastOverlaySources = sourceSignature
+      void this.loopback.setVideoSources(sources)
+    }
   }
 
   async refreshMediaDevices(): Promise<void> {

@@ -56,23 +56,6 @@ const stubMediaStream = (): void => {
   )
 }
 
-const stubCanvas = (): void => {
-  vi.stubGlobal('document', {
-    createElement: (tag: string) => {
-      if (tag !== 'canvas') return {}
-      return {
-        width: 640,
-        height: 360,
-        getContext: () => ({
-          fillStyle: '',
-          fillRect: () => undefined,
-        }),
-        captureStream: () => new FakeStream([videoTrack('placeholder', '')]),
-      }
-    },
-  })
-}
-
 describe('CameraPipeline', () => {
   afterEach(() => {
     setCameraEffectFactory(null)
@@ -109,9 +92,34 @@ describe('CameraPipeline', () => {
     await pipeline.dispose()
   })
 
-  it('publishes a placeholder instead of the raw camera when processing fails', async () => {
+  it('starts the effect processor and publishes the processed track', async () => {
     stubMediaStream()
-    stubCanvas()
+    const processed = videoTrack('processed', '')
+    const start = vi.fn(async () => processed)
+    setCameraEffectFactory(async () => ({
+      start,
+      setSource: vi.fn(async () => undefined),
+      setEffect: vi.fn(async () => undefined),
+      setQuality: vi.fn(),
+      setBackground: vi.fn(async () => undefined),
+      stop: vi.fn(async () => undefined),
+    }))
+    const raw = videoTrack('cam-a', 'cam-1')
+    const pipeline = new CameraPipeline(vi.fn(async () => new FakeStream([raw])) as never)
+    await pipeline.start('cam-1')
+    await pipeline.setEffect({ mode: 'blur', strength: 'soft' })
+    expect(start).toHaveBeenCalledWith(
+      raw,
+      { mode: 'blur', strength: 'soft' },
+      pipeline.effectiveQuality,
+    )
+    expect(pipeline.getOutputTrack()?.id).toBe('processed')
+    expect(pipeline.getOutputTrack()?.id).not.toBe(raw.id)
+    await pipeline.dispose()
+  })
+
+  it('restores the raw camera when processing fails', async () => {
+    stubMediaStream()
     setCameraEffectFactory(async () => {
       throw new Error('segmenter unavailable')
     })
@@ -121,8 +129,7 @@ describe('CameraPipeline', () => {
     await expect(pipeline.setEffect({ mode: 'blur', strength: 'soft' })).rejects.toThrow(
       'segmenter unavailable',
     )
-    expect(pipeline.getOutputTrack()?.id).toBe('placeholder')
-    expect(pipeline.getOutputTrack()?.id).not.toBe(raw.id)
+    expect(pipeline.getOutputTrack()?.id).toBe(raw.id)
     await pipeline.dispose()
   })
 

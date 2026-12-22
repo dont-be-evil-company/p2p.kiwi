@@ -159,8 +159,9 @@ export const pickRemoteCameraAndDisplay = (params: {
   camera?: { enabled: boolean; streamId: string } | null
   isPresenter: boolean
   existingDisplayStreamId?: string | null
+  previousCameraStreamId?: string | null
 }): { cameraStreamId: string | null; displayStreamId: string | null } => {
-  const { streamIds, camera, isPresenter, existingDisplayStreamId } = params
+  const { streamIds, camera, isPresenter, existingDisplayStreamId, previousCameraStreamId } = params
   let cameraStreamId: string | null = null
   if (camera?.enabled) {
     if (camera.streamId && streamIds.includes(camera.streamId)) {
@@ -173,9 +174,24 @@ export const pickRemoteCameraAndDisplay = (params: {
       cameraStreamId = streamIds.at(-1) ?? null
     }
   }
-  const displayStreamId =
-    streamIds.find((id) => id !== cameraStreamId) ??
-    (isPresenter && !cameraStreamId ? (streamIds[0] ?? null) : null)
+  let displayStreamId: string | null = null
+  if (camera && !camera.enabled) {
+    if (isPresenter) {
+      const knownCameraIds = new Set(
+        [camera.streamId, previousCameraStreamId].filter((id): id is string => Boolean(id)),
+      )
+      const displayCandidates = streamIds.filter((id) => !knownCameraIds.has(id))
+      if (existingDisplayStreamId && displayCandidates.includes(existingDisplayStreamId)) {
+        displayStreamId = existingDisplayStreamId
+      } else if (displayCandidates.length === 1) {
+        displayStreamId = displayCandidates[0] ?? null
+      }
+    }
+  } else {
+    displayStreamId =
+      streamIds.find((id) => id !== cameraStreamId) ??
+      (isPresenter && !cameraStreamId ? (streamIds[0] ?? null) : null)
+  }
   return { cameraStreamId, displayStreamId }
 }
 

@@ -139,6 +139,28 @@ describe('LocalMediaController', () => {
     await controller.dispose()
   })
 
+  it('does not republish state when the CPU camera budget is unchanged', async () => {
+    const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+      if (constraints.video) return new FakeStream([mediaTrack('video', 'cam', 'cam-1')])
+      return new FakeStream([mediaTrack('audio', 'mic', 'mic-1')])
+    })
+    stubEnvironment(getUserMedia)
+    const controller = new LocalMediaController({
+      publishMicrophone: vi.fn(async () => undefined),
+      publishCamera: vi.fn(async () => undefined),
+      persistMediaSettings: vi.fn(async () => undefined),
+      loadBackground: vi.fn(async () => null),
+    })
+    await controller.initialize(DEFAULT_MEDIA_SETTINGS, true)
+    const onStateChange = vi.fn()
+    controller.onStateChange = onStateChange
+    controller.setPerformanceBudget({ maxScreen: 'ultra', maxCamera: 'high' })
+    const published = onStateChange.mock.calls.length
+    controller.setPerformanceBudget({ maxScreen: 'ultra', maxCamera: 'high' })
+    expect(onStateChange.mock.calls.length).toBe(published)
+    await controller.dispose()
+  })
+
   it('releases capture resources on teardown', async () => {
     const mic = mediaTrack('audio', 'mic', 'mic-1')
     const getUserMedia = vi.fn(async () => new FakeStream([mic]))

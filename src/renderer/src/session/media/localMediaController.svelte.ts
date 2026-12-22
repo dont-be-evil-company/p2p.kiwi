@@ -224,6 +224,14 @@ export class LocalMediaController {
         this.publishState()
       } catch (error) {
         this.settings = { ...this.settings, cameraEffect: previous }
+        try {
+          if (this.camera.isEnabled()) {
+            await this.camera.setEffect(previous)
+            await this.hooks.publishCamera(this.camera.getOutputTrack(), this.camera.outputStream)
+          }
+        } catch {
+          // The pipeline already restored the live camera when processing failed.
+        }
         this.setError('camera-effect-failed', error)
         throw error
       }
@@ -238,9 +246,10 @@ export class LocalMediaController {
   }
 
   setPerformanceBudget(ceiling: CpuCeiling | undefined): void {
+    const previous = this.camera.effectiveQuality
     const budget: CameraPerformanceBudget = { maxQuality: cameraBudgetFromCeiling(ceiling) }
     this.camera.setPerformanceBudget(budget)
-    this.publishState()
+    if (this.camera.effectiveQuality !== previous) this.publishState()
   }
 
   setE2eeReady(ready: boolean): void {

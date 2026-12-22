@@ -412,6 +412,51 @@ describe('pickRemoteCameraAndDisplay', () => {
       }),
     ).toEqual({ cameraStreamId: 'webcam', displayStreamId: 'screen' })
   })
+
+  it('does not treat a disabled non-presenter camera stream as display', () => {
+    expect(
+      pickRemoteCameraAndDisplay({
+        streamIds: ['recv-1'],
+        camera: { enabled: false, streamId: '' },
+        isPresenter: false,
+      }),
+    ).toEqual({ cameraStreamId: null, displayStreamId: null })
+  })
+
+  it('keeps only the presenter screen stream when the camera is off', () => {
+    expect(
+      pickRemoteCameraAndDisplay({
+        streamIds: ['screen', 'webcam'],
+        camera: { enabled: false, streamId: 'webcam' },
+        isPresenter: true,
+        existingDisplayStreamId: 'screen',
+      }),
+    ).toEqual({ cameraStreamId: null, displayStreamId: 'screen' })
+  })
+
+  it('keeps the presenter screen when camera-off omits the camera stream id', () => {
+    expect(
+      pickRemoteCameraAndDisplay({
+        streamIds: ['screen', 'webcam'],
+        camera: { enabled: false, streamId: '' },
+        isPresenter: true,
+        existingDisplayStreamId: 'screen',
+        previousCameraStreamId: 'webcam',
+      }),
+    ).toEqual({ cameraStreamId: null, displayStreamId: 'screen' })
+  })
+
+  it('does not keep a presenter camera stream as display after the camera turns off', () => {
+    expect(
+      pickRemoteCameraAndDisplay({
+        streamIds: ['webcam'],
+        camera: { enabled: false, streamId: '' },
+        isPresenter: true,
+        existingDisplayStreamId: 'webcam',
+        previousCameraStreamId: 'webcam',
+      }),
+    ).toEqual({ cameraStreamId: null, displayStreamId: null })
+  })
 })
 
 describe('authorizeControl', () => {
