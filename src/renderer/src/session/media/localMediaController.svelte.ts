@@ -18,6 +18,7 @@ import { MediaDeviceManager } from './mediaDeviceManager'
 import { MicrophonePipeline } from './microphonePipeline'
 import type { CameraPerformanceBudget, MediaPublishHooks } from './types'
 import type { CpuCeiling } from '../adaptive/types'
+import { cloneForIpc } from '../../Utils'
 
 export class LocalMediaController {
   state = $state<LocalMediaState>(emptyLocalMediaState())
@@ -287,7 +288,7 @@ export class LocalMediaController {
 
   private async persist(patch: MediaSettingsPatch): Promise<void> {
     try {
-      await this.hooks.persistMediaSettings(patch)
+      await this.hooks.persistMediaSettings(cloneForIpc(patch))
       this.persistFailed = false
     } catch (error) {
       this.persistFailed = true

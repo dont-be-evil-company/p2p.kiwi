@@ -8,6 +8,7 @@
   import MacSidecarPermissions from './MacSidecarPermissions.svelte'
   import { sessionRoom } from './session/sessionStore.svelte'
   import CameraEffectsPicker from './components/media/CameraEffectsPicker.svelte'
+  import { cloneForIpc } from './Utils'
   import type { CameraEffect, CameraEffectQuality } from '../../shared/mediaSettings'
   import type { CameraBackgroundInfo } from '../../shared/mediaTypes'
 
@@ -105,8 +106,9 @@
       if (audioOutputDeviceId !== loadedMedia.audioOutputDeviceId) {
         mediaPatch.audioOutputDeviceId = audioOutputDeviceId
       }
-      if (JSON.stringify(cameraEffect) !== JSON.stringify(loadedMedia.cameraEffect)) {
-        mediaPatch.cameraEffect = cameraEffect
+      const plainCameraEffect = cloneForIpc(cameraEffect)
+      if (JSON.stringify(plainCameraEffect) !== JSON.stringify(loadedMedia.cameraEffect)) {
+        mediaPatch.cameraEffect = plainCameraEffect
       }
       if (cameraEffectQuality !== loadedMedia.cameraEffectQuality) {
         mediaPatch.cameraEffectQuality = cameraEffectQuality
@@ -122,19 +124,19 @@
           if (typeof mediaPatch.audioOutputDeviceId === 'string') {
             await sessionRoom.setAudioOutputDevice(mediaPatch.audioOutputDeviceId)
           }
-          if (mediaPatch.cameraEffect) await sessionRoom.setCameraEffect(cameraEffect)
+          if (mediaPatch.cameraEffect) await sessionRoom.setCameraEffect(plainCameraEffect)
           if (mediaPatch.cameraEffectQuality) {
             await sessionRoom.setCameraEffectQuality(cameraEffectQuality)
           }
         } else {
-          await window.KiwiApi.patchMediaSettings(mediaPatch)
+          await window.KiwiApi.patchMediaSettings(cloneForIpc(mediaPatch))
         }
       }
       loadedMedia = {
         cameraDeviceId,
         microphoneDeviceId,
         audioOutputDeviceId,
-        cameraEffect,
+        cameraEffect: plainCameraEffect,
         cameraEffectQuality,
       }
       appState.debugLogsEnabled = debugLogsEnabled
@@ -173,13 +175,13 @@
       cameraDeviceId = settings.cameraDeviceId ?? ''
       microphoneDeviceId = settings.microphoneDeviceId ?? ''
       audioOutputDeviceId = settings.audioOutputDeviceId ?? ''
-      cameraEffect = settings.cameraEffect ?? { mode: 'none' }
+      cameraEffect = cloneForIpc(settings.cameraEffect ?? { mode: 'none' })
       cameraEffectQuality = settings.cameraEffectQuality ?? 'auto'
       loadedMedia = {
         cameraDeviceId,
         microphoneDeviceId,
         audioOutputDeviceId,
-        cameraEffect,
+        cameraEffect: cloneForIpc(cameraEffect),
         cameraEffectQuality,
       }
       backgrounds = (await window.KiwiApi.listCameraBackgrounds?.()) ?? []

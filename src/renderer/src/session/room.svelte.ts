@@ -4545,7 +4545,7 @@ export class Room {
       publishMicrophone: (track, stream) => this.publishMicrophoneToLinks(track, stream),
       publishCamera: (track, stream) => this.publishCameraToLinks(track, stream),
       persistMediaSettings: async (patch) => {
-        await window.KiwiApi.patchMediaSettings(patch)
+        await window.KiwiApi.patchMediaSettings(cloneForIpc(patch))
       },
       loadBackground: async (backgroundId) => {
         const loaded = await window.KiwiApi.loadCameraBackground?.(backgroundId)

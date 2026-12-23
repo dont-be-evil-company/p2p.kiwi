@@ -161,6 +161,32 @@ describe('LocalMediaController', () => {
     await controller.dispose()
   })
 
+  it('persists a structured-cloneable camera effect', async () => {
+    const persist = vi.fn(async (patch: { cameraEffect?: unknown }) => {
+      structuredClone(patch)
+    })
+    const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
+      if (constraints.video) return new FakeStream([mediaTrack('video', 'cam', 'cam-1')])
+      return new FakeStream([mediaTrack('audio', 'mic', 'mic-1')])
+    })
+    stubEnvironment(getUserMedia)
+    const controller = new LocalMediaController({
+      publishMicrophone: vi.fn(async () => undefined),
+      publishCamera: vi.fn(async () => undefined),
+      persistMediaSettings: persist,
+      loadBackground: vi.fn(async () => null),
+    })
+    await controller.initialize(DEFAULT_MEDIA_SETTINGS, true)
+    persist.mockClear()
+    const effect = new Proxy({ mode: 'blur' as const, strength: 'soft' as const }, {})
+    await controller.setCameraEffect(effect)
+    expect(persist).toHaveBeenCalledTimes(1)
+    const persisted = persist.mock.calls[0]?.[0]
+    expect(persisted).toEqual({ cameraEffect: { mode: 'blur', strength: 'soft' } })
+    expect(structuredClone(persisted)).toEqual(persisted)
+    await controller.dispose()
+  })
+
   it('releases capture resources on teardown', async () => {
     const mic = mediaTrack('audio', 'mic', 'mic-1')
     const getUserMedia = vi.fn(async () => new FakeStream([mic]))
