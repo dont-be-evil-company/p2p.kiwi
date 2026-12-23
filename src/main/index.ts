@@ -23,11 +23,6 @@ const CUSTOM_PROTOCOL = 'kiwi'
 const LEGACY_PROTOCOL = 'bananas'
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
-const startTitleBarColors = (): { color: string; symbolColor: string } =>
-  nativeTheme.shouldUseDarkColors
-    ? { color: '#1d232a', symbolColor: '#a6adbb' }
-    : { color: '#ffffff', symbolColor: '#181a2a' }
-
 const hasSingleInstanceLock = !isInProductionMode() || app.requestSingleInstanceLock()
 
 if (!hasSingleInstanceLock) {
@@ -153,7 +148,7 @@ if (!hasSingleInstanceLock) {
   async function createWindow(): Promise<void> {
     const mainWindowState = await windowStateKeeper('main')
     rendererReady = false
-    const colors = startTitleBarColors()
+    const colors = { color: '#1d232a', symbolColor: '#a6adbb' }
 
     const win = new BrowserWindow({
       width: mainWindowState.width,

@@ -1,8 +1,6 @@
 @import 'tailwindcss';
 @plugin "daisyui" {
-  themes:
-    corporate --default,
-    business --prefersdark;
+  themes: business --default;
 }
 @import '@fontsource/noto-sans';
 @import './session.css';
