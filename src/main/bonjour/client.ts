@@ -399,7 +399,16 @@ export class BonjourClient {
     const { token, http } = this.require()
     const rows = await http.query<BonjourContact[]>(token, 'contacts.list')
     for (const row of rows) this.noteDeviceKey(row.userId, row.devicePublicKey)
-    return rows
+    // INFO:
+    // Sorted by presence, then username
+    // First available, then busy, then offline
+    return rows.sort((a, b) => {
+      const presenceOrder = { available: 0, busy: 1, offline: 2 }
+      const aPresence = presenceOrder[a.presence] ?? 3
+      const bPresence = presenceOrder[b.presence] ?? 3
+      if (aPresence !== bPresence) return aPresence - bPresence
+      return (a.username ?? '').localeCompare(b.username ?? '')
+    })
   }
 
   async incoming(): Promise<BonjourRequest[]> {

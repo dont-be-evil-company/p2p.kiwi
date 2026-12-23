@@ -48,6 +48,41 @@
       image: string | null
     }>
   >([])
+  let contactsSearch = $state('')
+  let filteredContacts: typeof contacts = $derived.by(() => {
+    const search = contactsSearch.trim().toLowerCase()
+    if (search === '') return contacts
+    if (search.includes('is:')) {
+      const parts = search.split(/\s+/)
+      const filters = parts.filter((part) => part.startsWith('is:')).map((part) => part.slice(3))
+      const terms = parts.filter((part) => !part.startsWith('is:'))
+      return contacts.filter((contact) => {
+        for (const filter of filters) {
+          switch (filter) {
+            case 'on':
+            case 'online':
+              if (contact.presence !== 'available' && contact.presence !== 'busy') return false
+              break
+            case 'off':
+            case 'offline':
+              if (contact.presence !== 'offline') return false
+              break
+            case 'available':
+            case 'busy':
+              if (contact.presence !== filter) return false
+              break
+            default:
+              return false
+          }
+        }
+        for (const term of terms) {
+          if (!contact.username.toLowerCase().includes(term)) return false
+        }
+        return true
+      })
+    }
+    return contacts.filter((contact) => contact.username.toLowerCase().includes(search)) || []
+  })
   let failedImages = $state<string[]>([])
   let incoming = $state<Array<{ id: string; fromUserId: string; username: string }>>([])
   let outgoing = $state<Array<{ id: string; toUserId: string; username: string }>>([])
@@ -923,60 +958,69 @@
       </div>
     </dialog>
 
-    <ul class="list bg-base-100 rounded-box shadow-md max-w-max">
-      {#each contacts as contact (contact.userId)}
-      <li class="list-row grid gap-2 items-center {contact.presence === 'offline' ? 'opacity-30' : ''}">
-        <div class="bonjour-menu-entry-noop">
-          <span class="tooltip" data-tip={contact.presence}>
-            <div class="grid grid-cols-[auto_1fr] gap-4 items-center">
-              <div class="avatar {imageOk(contact.image) ? '' : 'avatar-placeholder'} {contact.presence === 'available' ? 'avatar-online' : 'avatar-offline'} {contact.presence === 'available' ? 'text-success' : contact.presence === 'busy' ? 'text-warning' : 'text-error'}">
-                <div class="w-10 rounded-full">
-                  {#if imageOk(contact.image)}
-                    {@const src = contact.image}
-                    <img src={src} alt="" onerror={() => markImageFailed(src)} />
-                  {:else}
-                    <i class="fa-solid fa-user"></i>
-                  {/if}
+    <div class="flex w-fit max-w-full flex-col gap-2">
+      <div class="bg-base-100 rounded-box shadow-md w-full">
+        <label class="input w-full">
+          <i class="h-[1em] opacity-50 fa-solid fa-search"></i>
+          <input class="grow min-w-0" type="search" bind:value={contactsSearch} placeholder="Search" />
+        </label>
+      </div>
+
+      <ul class="list bg-base-100 rounded-box shadow-md w-full">
+        {#each filteredContacts as contact (contact.userId)}
+        <li class="list-row grid gap-2 items-center {contact.presence === 'offline' ? 'opacity-30' : ''}">
+          <div class="bonjour-menu-entry-noop">
+            <span class="tooltip" data-tip={contact.presence}>
+              <div class="grid grid-cols-[auto_1fr] gap-4 items-center">
+                <div class="avatar {imageOk(contact.image) ? '' : 'avatar-placeholder'} {contact.presence === 'available' ? 'avatar-online' : 'avatar-offline'} {contact.presence === 'available' ? 'text-success' : contact.presence === 'busy' ? 'text-warning' : 'text-error'}">
+                  <div class="w-10 rounded-full">
+                    {#if imageOk(contact.image)}
+                      {@const src = contact.image}
+                      <img src={src} alt="" onerror={() => markImageFailed(src)} />
+                    {:else}
+                      <i class="fa-solid fa-user"></i>
+                    {/if}
+                  </div>
                 </div>
               </div>
-            </div>
-          </span>
-        </div>
-        <div class="bonjour-menu-entry-noop">
-          <div>{contact.username}</div>
-        </div>
-        {#if contact.presence === 'available' && room.isLive && room.isCoordinator}
-          <button
-            class="btn btn-square btn-ghost hover:btn-success"
-            aria-label={L.bonjour_add_to_call()}
-            title={L.bonjour_add_to_call()}
-            onclick={() => onCall(contact, 'start')}
-          >
-            <i class="fas fa-user-plus"></i>
+            </span>
+          </div>
+          <div class="bonjour-menu-entry-noop">
+            <div>{contact.username}</div>
+          </div>
+          {#if contact.presence === 'available' && room.isLive && room.isCoordinator}
+            <button
+              class="btn btn-square btn-ghost hover:btn-success"
+              aria-label={L.bonjour_add_to_call()}
+              title={L.bonjour_add_to_call()}
+              onclick={() => onCall(contact, 'start')}
+            >
+              <i class="fas fa-user-plus"></i>
+            </button>
+          {:else if contact.presence === 'available'}
+            <button
+              class="btn btn-square btn-ghost hover:btn-success"
+              aria-label={L.bonjour_call()}
+              disabled={sessionStarted || room.isLive}
+              onclick={() => onCall(contact, 'start')}
+            >
+              <i class="fas fa-phone"></i>
+            </button>
+          {/if}
+          {#if contact.presence === 'busy' && contact.acceptCallJoins}
+            <button class="btn btn-sm" disabled={sessionStarted || room.isLive} onclick={() => onCall(contact, 'join')}>{L.bonjour_ask_to_join()}</button>
+          {/if}
+          <button class="btn btn-square btn-ghost hover:btn-error" aria-label={L.bonjour_remove()} onclick={() => {
+            const reply = window.confirm(`${L.bonjour_remove()} ${contact.username}?`);
+            if (!reply) return;
+            window.KiwiApi.bonjour.removeContact(contact.userId).then(refresh);}
+          }>
+            <i class="fa-solid fa-user-minus"></i>
           </button>
-        {:else if contact.presence === 'available'}
-          <button
-            class="btn btn-square btn-ghost hover:btn-success"
-            aria-label={L.bonjour_call()}
-            disabled={sessionStarted || room.isLive}
-            onclick={() => onCall(contact, 'start')}
-          >
-            <i class="fas fa-phone"></i>
-          </button>
-        {/if}
-        {#if contact.presence === 'busy' && contact.acceptCallJoins}
-          <button class="btn btn-sm" disabled={sessionStarted || room.isLive} onclick={() => onCall(contact, 'join')}>{L.bonjour_ask_to_join()}</button>
-        {/if}
-        <button class="btn btn-square btn-ghost hover:btn-error" aria-label={L.bonjour_remove()} onclick={() => {
-          const reply = window.confirm(`${L.bonjour_remove()} ${contact.username}?`);
-          if (!reply) return;
-          window.KiwiApi.bonjour.removeContact(contact.userId).then(refresh);}
-        }>
-          <i class="fa-solid fa-user-minus"></i>
-        </button>
-      </li>
-    {/each}
-  </ul>
+        </li>
+      {/each}
+    </ul>
+  </div>
 <!--
   <h2 class="text-xl font-semibold mt-4 mb-2">{L.bonjour_lists()}</h2>
   <div class="join mb-4">
