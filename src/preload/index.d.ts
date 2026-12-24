@@ -180,6 +180,8 @@ type KiwiApi = {
     audioOutputDeviceId?: string
     cameraEffect?: import('../shared/mediaSettings').CameraEffect
     cameraEffectQuality?: import('../shared/mediaSettings').CameraEffectQuality
+    scriptsEnabled?: boolean
+    scriptShellEnabled?: boolean
   }>
   setTrayStatus: (status: TrayStatus) => void
   setTitleBarColors?: (colors: { color: string; symbolColor: string }) => Promise<void>
@@ -219,6 +221,40 @@ type KiwiApi = {
   sendCallMediaState?: (state: unknown) => void
   sendCallMediaResult?: (result: unknown) => void
   onCallMediaCommand?: (handler: (request: unknown) => void) => void
+  boards?: {
+    list: () => Promise<
+      Array<{
+        boardId: string
+        title: string
+        createdAt: number
+        lastModifiedAt: number
+        lastModifiedBy: string
+      }>
+    >
+    load: (boardId: string) => Promise<{
+      board: unknown
+      yjsUpdate: Uint8Array | null
+      historyIndex: { snapshots: Array<{ id: string; at: number; by: string; label: string }> }
+    } | null>
+    save: (payload: {
+      board: unknown
+      yjsUpdate?: Uint8Array | null
+      historyIndex?: { snapshots: Array<{ id: string; at: number; by: string; label: string }> }
+    }) => Promise<void>
+    delete: (boardId: string) => Promise<void>
+    writeBlob: (boardId: string, hash: string, bytes: Uint8Array) => Promise<void>
+    readBlob: (boardId: string, hash: string) => Promise<Uint8Array | null>
+    writeHistory: (boardId: string, snapshotId: string, board: unknown) => Promise<void>
+    readHistory: (boardId: string, snapshotId: string) => Promise<unknown>
+    export: (boardId: string) => Promise<string | null>
+    import: (actorId: string) => Promise<{
+      boardId: string
+      title: string
+      createdAt: number
+      lastModifiedAt: number
+      lastModifiedBy: string
+    } | null>
+  }
   listCameraBackgrounds?: () => Promise<Array<{ id: string; name: string }>>
   loadCameraBackground?: (backgroundId: string) => Promise<{ mimeType: string; bytes: ArrayBuffer } | null>
   importCameraBackground?: () => Promise<{ id: string; name: string } | null>
@@ -300,6 +336,16 @@ type KiwiApi = {
     onAuth: (handler: (me: unknown) => void) => void
     onEvent: (handler: (event: unknown) => void) => void
   }
+  onKiwiCommand?: (
+    handler: (command: { id: number; op: string; args: Record<string, unknown> }) => void,
+  ) => void
+  kiwiCommandResult?: (result: {
+    id: number
+    ok: boolean
+    value?: unknown
+    error?: string
+  }) => void
+  runHook?: (event: string, context: Record<string, unknown>) => Promise<unknown[]>
 }
 
 type CallApi = {

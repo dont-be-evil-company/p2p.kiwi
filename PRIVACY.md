@@ -22,8 +22,10 @@ parameters and are not written to debug logs.
 
 The App interacts with STUN and TURN servers to establish a peer-to-peer connection between users.
 SDP and ICE metadata in invite URLs and STUN/TURN traffic can still reveal IP addresses,
-ports, and that a session exists. Application chat, votes, and (when enabled) media keys
-are held by the endpoints, not by STUN/TURN.
+ports, and that a session exists. Application chat, votes, Kiwi Boards, and (when enabled) media keys
+are held by the endpoints, not by STUN/TURN. Board documents, files, voice memos, and
+history stay on the local drive and, when a board is resumed in a session, on the drives
+of the peers in that session.
 
 ### 3. Third-Party Services
 

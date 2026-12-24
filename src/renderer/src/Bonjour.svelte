@@ -18,6 +18,7 @@
   import { recoverFailedConnection } from './session/recoverFailedConnection'
   import { inviteTokenInput, normalizeInviteToken } from './session/inviteToken'
   import { syncScopedNotifications } from './osNotify'
+  import { confirmAction } from './confirmAction.svelte'
 
   const CONTACTS_POLL_MS = 30_000
 
@@ -103,6 +104,11 @@
     senderId?: string
     plain: BonjourSignalPayload
   }> = []
+  let heldOutbound: Array<{ callId: string; payload: BonjourSignalPayload }> = []
+  let keyConfirmOpen = 0
+  let callActionInFlight = false
+  const deferredBonjourEvents: unknown[] = []
+  let handleBonjourEvent: ((raw: unknown) => Promise<void>) | null = null
 
   const contactName = (userId: string): string =>
     contacts.find((contact) => contact.userId === userId)?.username ?? userId
@@ -162,7 +168,15 @@
     }
     const post = async (): Promise<void> => {
       if (closedCalls.has(callId) && payload.type !== 'hangup') return
-      await window.KiwiApi.bonjour.signal(callId, payload.type, key, payload)
+      try {
+        await window.KiwiApi.bonjour.signal(callId, payload.type, key, payload)
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('device key is not pinned')) {
+          heldOutbound.push({ callId, payload })
+          return
+        }
+        throw error
+      }
     }
     if (payload.type === 'ice') {
       signalQueue = signalQueue.then(post).catch(() => undefined)
@@ -175,6 +189,19 @@
       signalingFailed = true
       toast.show('error', error instanceof Error ? error.message : L.bonjour_error())
     })
+  }
+
+  const flushHeldOutbound = (): void => {
+    const queued = heldOutbound
+    heldOutbound = []
+    for (const item of queued) sendSignal(item.callId, item.payload)
+  }
+
+  const drainBonjourEvents = async (): Promise<void> => {
+    while (handleBonjourEvent && deferredBonjourEvents.length > 0) {
+      const raw = deferredBonjourEvents.shift()
+      await handleBonjourEvent(raw)
+    }
   }
 
   const registerCall = (callId: string, peerId: string, publicKey: string): void => {
@@ -406,6 +433,7 @@
       void onAcceptCall()
     }
     bonjourIncoming.reject = (): void => {
+      if (bonjourIncoming.busy) return
       const call = bonjourIncoming.call
       if (call) void window.KiwiApi.bonjour.rejectCall(call.callId)
       bonjourIncoming.call = null
@@ -417,7 +445,7 @@
       me = (payload as typeof me) ?? null
       void refresh()
     })
-    window.KiwiApi.bonjour.onEvent((raw) => {
+    handleBonjourEvent = async (raw: unknown): Promise<void> => {
       const event = raw as {
         type: string
         callId?: string
@@ -459,6 +487,22 @@
           peerKeys.get(event.fromUserId) ||
           null
         if (peerPublicKey) peerKeys.set(event.fromUserId, peerPublicKey)
+        const hookResults =
+          (await window.KiwiApi.runHook?.('incoming_call', {
+            callId: event.callId,
+            fromUserId: event.fromUserId,
+            kind,
+          })) ?? []
+        const declined = hookResults.some(
+          (result) =>
+            result &&
+            typeof result === 'object' &&
+            (result as { action?: string }).action === 'decline',
+        )
+        if (declined) {
+          void window.KiwiApi.bonjour.rejectCall(event.callId)
+          return
+        }
         bonjourIncoming.call = {
           callId: event.callId,
           fromUserId: event.fromUserId,
@@ -503,6 +547,13 @@
         }
         void refresh()
       }
+    }
+    window.KiwiApi.bonjour.onEvent(async (raw) => {
+      if (keyConfirmOpen > 0) {
+        deferredBonjourEvents.push(raw)
+        return
+      }
+      await handleBonjourEvent?.(raw)
     })
     void refresh()
     void refreshInvites()
@@ -517,8 +568,11 @@
       bonjourIncoming.call = null
       bonjourIncoming.callerName = ''
       bonjourIncoming.callerImage = null
+      bonjourIncoming.busy = false
       bonjourIncoming.accept = (): void => {}
       bonjourIncoming.reject = (): void => {}
+      handleBonjourEvent = null
+      deferredBonjourEvents.length = 0
       void window.KiwiApi.bonjour.setPresence('offline')
     }
   })
@@ -594,24 +648,39 @@
     username: string,
   ): Promise<boolean> => {
     if (!(await window.KiwiApi.bonjour.deviceKeyHeld(peerId, publicKey))) return true
-    if (!window.confirm(L.bonjour_device_key_changed({ username }))) return false
-    const released = await window.KiwiApi.bonjour.confirmDeviceKey(peerId, publicKey)
-    if (!released) {
-      toast.show('error', L.bonjour_error())
-      return false
-    }
-    peerKeys.set(peerId, publicKey)
-    for (const signal of released) {
-      receivePlainSignal({
-        callId: signal.callId,
-        senderId: signal.senderId,
-        plain: signal.plain,
+    keyConfirmOpen += 1
+    try {
+      const accepted = await confirmAction({
+        message: L.bonjour_device_key_changed({ username }),
+        confirmLabel: L.accept(),
+        cancelLabel: L.cancel(),
       })
+      if (!accepted) return false
+      const released = await window.KiwiApi.bonjour.confirmDeviceKey(peerId, publicKey)
+      if (!released) {
+        toast.show('error', L.bonjour_error())
+        return false
+      }
+      peerKeys.set(peerId, publicKey)
+      signalingFailed = false
+      for (const signal of released) {
+        receivePlainSignal({
+          callId: signal.callId,
+          senderId: signal.senderId,
+          plain: signal.plain,
+        })
+      }
+      flushHeldOutbound()
+      return true
+    } finally {
+      keyConfirmOpen = Math.max(0, keyConfirmOpen - 1)
+      if (keyConfirmOpen === 0) await drainBonjourEvents()
     }
-    return true
   }
 
   const onCall = async (contact: (typeof contacts)[0], kind: 'start' | 'join'): Promise<void> => {
+    if (callActionInFlight) return
+    callActionInFlight = true
     let startedId: string | null = null
     try {
       if (!contact.devicePublicKey) {
@@ -654,6 +723,7 @@
       startedId = started.callId
       outgoingCallId = started.callId
       registerCall(started.callId, contact.userId, contact.devicePublicKey)
+      flushHeldOutbound()
       if (kind === 'start') {
         await room.startBonjourCall({ callId: started.callId, peerId: contact.userId })
         flushPendingSignals()
@@ -671,11 +741,15 @@
         await room.Disconnect()
         reset()
       }
+    } finally {
+      callActionInFlight = false
     }
   }
 
   const onAcceptCall = async (): Promise<void> => {
-    if (!bonjourIncoming.call) return
+    if (callActionInFlight || !bonjourIncoming.call) return
+    callActionInFlight = true
+    bonjourIncoming.busy = true
     const call = bonjourIncoming.call
     const callerName = bonjourIncoming.callerName || contactName(call.fromUserId)
     try {
@@ -696,6 +770,7 @@
       await window.KiwiApi.bonjour.acceptCall(call.callId)
       if (room.isLive || (call.kind === 'join' && appState.isHosting)) {
         registerCall(call.callId, call.fromUserId, key)
+        flushHeldOutbound()
         await room.startBonjourCall({ callId: call.callId, peerId: call.fromUserId })
         flushPendingSignals()
         return
@@ -711,6 +786,7 @@
       sessionStarted = true
       appState.beginSession('bonjour', reset)
       registerCall(call.callId, call.fromUserId, key)
+      flushHeldOutbound()
       if (latest.offer) {
         await room.acceptBonjourCall({
           callId: call.callId,
@@ -733,6 +809,9 @@
         await room.Disconnect()
         reset()
       }
+    } finally {
+      callActionInFlight = false
+      bonjourIncoming.busy = false
     }
   }
 
@@ -743,6 +822,7 @@
     bonjourIncoming.callerName = ''
     bonjourIncoming.callerImage = null
     pendingSignals = []
+    heldOutbound = []
     outgoingCallId = null
     callPeers.clear()
     closedCalls.clear()
@@ -1010,11 +1090,17 @@
           {#if contact.presence === 'busy' && contact.acceptCallJoins}
             <button class="btn btn-sm" disabled={sessionStarted || room.isLive} onclick={() => onCall(contact, 'join')}>{L.bonjour_ask_to_join()}</button>
           {/if}
-          <button class="btn btn-square btn-ghost hover:btn-error" aria-label={L.bonjour_remove()} onclick={() => {
-            const reply = window.confirm(`${L.bonjour_remove()} ${contact.username}?`);
-            if (!reply) return;
-            window.KiwiApi.bonjour.removeContact(contact.userId).then(refresh);}
-          }>
+          <button class="btn btn-square btn-ghost hover:btn-error" aria-label={L.bonjour_remove()} onclick={async () => {
+            const confirmed = await confirmAction({
+              message: L.bonjour_remove_confirm({ username: contact.username }),
+              confirmLabel: L.bonjour_remove(),
+              cancelLabel: L.cancel(),
+              danger: true,
+            })
+            if (!confirmed) return
+            await window.KiwiApi.bonjour.removeContact(contact.userId)
+            await refresh()
+          }}>
             <i class="fa-solid fa-user-minus"></i>
           </button>
         </li>

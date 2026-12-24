@@ -2,12 +2,14 @@
   import Navigation from './Navigation.svelte'
   import Join from './Join.svelte'
   import Host from './Host.svelte'
+  import Boards from './Boards.svelte'
   import Settings from './Settings.svelte'
   import About from './About.svelte'
   import Debug from './Debug.svelte'
   import Bonjour from './Bonjour.svelte'
   import ScreenPicker from './ScreenPicker.svelte'
   import Toast from './Toast.svelte'
+  import ConfirmModal from './ConfirmModal.svelte'
   import SessionStage from './SessionStage.svelte'
   import IncomingCallNotice from './IncomingCallNotice.svelte'
   import UpdateBanner from './UpdateBanner.svelte'
@@ -16,6 +18,7 @@
   import { debugLog } from './debugLog.svelte'
   import { getDataFromKiwiUrl } from './Utils'
   import { sessionRoom as room } from './session/sessionStore.svelte'
+  import { runKiwiCommand } from './board/commands'
   import { L } from './translations'
   import { onMount } from 'svelte'
   import type { TrayCursors, TrayMicrophone } from '../../shared/tray'
@@ -89,6 +92,17 @@
     window.KiwiApi.onSelectScreenShareSource((sources) =>
       screenPicker ? screenPicker.pick(sources) : Promise.resolve(null),
     )
+    window.KiwiApi.onKiwiCommand?.((command) => {
+      void runKiwiCommand(command.op, command.args)
+        .then((value) => window.KiwiApi.kiwiCommandResult?.({ id: command.id, ok: true, value }))
+        .catch((error: unknown) =>
+          window.KiwiApi.kiwiCommandResult?.({
+            id: command.id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        )
+    })
     const settings = await window.KiwiApi.getSettings()
     appState.debugLogsEnabled = settings.debugLogsEnabled
     appState.bonjourEnabled = settings.bonjourEnabled === true
@@ -127,11 +141,13 @@
         <Navigation />
       {/if}
       <Toast />
-      <div class={presenting ? 'hidden' : ''}>
+      <div class={presenting ? 'hidden' : 'app-view'}>
         {#if appState.activeView === 'join'}
           <Join />
         {:else if appState.activeView === 'host'}
           <Host />
+        {:else if appState.activeView === 'boards'}
+          <Boards />
         {:else if appState.activeView === 'settings'}
           <Settings />
         {:else if appState.activeView === 'about'}
@@ -171,3 +187,4 @@
 
 <IncomingCallNotice />
 <ScreenPicker bind:this={screenPicker} />
+<ConfirmModal />

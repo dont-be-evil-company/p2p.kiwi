@@ -10,6 +10,8 @@ export type AppDomain =
   | 'remote-input'
   | 'camera-state'
   | 'media'
+  | 'board'
+  | 'board-blob'
 
 export const exporterLabel = (domain: AppDomain, extra = ''): string =>
   extra ? `p2p.kiwi/v1/${domain}/${extra}` : `p2p.kiwi/v1/${domain}`

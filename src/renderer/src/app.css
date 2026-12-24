@@ -4,6 +4,7 @@
 }
 @import '@fontsource/noto-sans';
 @import './session.css';
+@import './board.css';
 
 html,
 body,
@@ -49,4 +50,11 @@ body {
 
 .drawer-content.is-session {
   overflow: hidden;
+}
+
+.app-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }

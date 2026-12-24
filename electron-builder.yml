@@ -20,6 +20,8 @@ extraResources:
     filter:
       - p2p-kiwi-sidecar
       - p2p-kiwi-sidecar.exe
+  - from: native/lua-runtime
+    to: lua-runtime
   - from: build/udev/70-p2p-kiwi-input.rules
     to: udev/70-p2p-kiwi-input.rules
 win:

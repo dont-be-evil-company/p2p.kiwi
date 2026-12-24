@@ -65,8 +65,20 @@
             <p class="py-6">
               {bonjourIncoming.callerName}
             </p>
-            <button class="btn btn-success" onclick={() => bonjourIncoming.accept()}>{L.approve()}</button>
-            <button class="btn btn-error" onclick={() => bonjourIncoming.reject()}>{L.deny()}</button>
+            <button
+              class="btn btn-success"
+              disabled={bonjourIncoming.busy}
+              onclick={() => bonjourIncoming.accept()}
+            >
+              {L.approve()}
+            </button>
+            <button
+              class="btn btn-error"
+              disabled={bonjourIncoming.busy}
+              onclick={() => bonjourIncoming.reject()}
+            >
+              {L.deny()}
+            </button>
           </div>
         </div>
       </div>

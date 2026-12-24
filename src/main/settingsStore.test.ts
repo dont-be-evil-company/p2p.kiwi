@@ -28,6 +28,8 @@ const defaultSettings: SettingsData = {
   emergencyHotkey: { ctrl: true, alt: false, shift: false, meta: false, key: 'Escape' },
   minimizeOnClose: false,
   sessionDockEdge: 'bottom',
+  scriptsEnabled: true,
+  scriptShellEnabled: false,
 }
 
 const memoryStorage = (initial: SettingsData = defaultSettings) => {

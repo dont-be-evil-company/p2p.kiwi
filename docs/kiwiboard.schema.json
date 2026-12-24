@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://p2p.kiwi/schemas/kiwiboard.schema.json",
+  "title": "Kiwi Board",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "boardId",
+    "title",
+    "createdBy",
+    "createdAt",
+    "lastModifiedBy",
+    "lastModifiedAt",
+    "dots"
+  ]
+}

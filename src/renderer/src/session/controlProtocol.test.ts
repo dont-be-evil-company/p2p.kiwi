@@ -119,6 +119,14 @@ describe('controlProtocol', () => {
     ).toBeNull()
   })
 
+  it('accepts board-attach and maps it to the board domain', () => {
+    const parsed = parseControlMessage(
+      JSON.stringify({ t: 'board-attach', v: 1, boardId: 'boardtestid01', title: 'Session' }),
+    )
+    expect(parsed).toMatchObject({ t: 'board-attach', boardId: 'boardtestid01' })
+    expect(parsed && domainForControl(parsed)).toBe('board')
+  })
+
   it('accepts display-state', () => {
     expect(
       parseControlMessage(

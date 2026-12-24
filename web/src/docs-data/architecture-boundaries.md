@@ -33,7 +33,8 @@ and user-configurable.
 - Main IPC: `src/main/ipcMainHandlers.ts`
 - Preload: `src/preload/index.ts` (`window.KiwiApi`)
 - Session orchestrator: `src/renderer/src/session/room.svelte.ts`
-- Peer connection + `control` / `mls` / `remote-input-*` data channels: `src/renderer/src/session/peerLink.ts`
+- Peer connection + `control` / `mls` / `remote-input-*` / `board` / `board-blob` data channels: `src/renderer/src/session/peerLink.ts`
+- Kiwi Board engine and local persistence: `src/renderer/src/board/`, `src/main/boards/`
 - JSON control schema: `src/renderer/src/session/controlProtocol.ts`
 - Invite encoding: `src/renderer/src/Utils.ts`
 - Bonjour signaling: `src/main/bonjour/`, `src/renderer/src/session/bonjourSignal.ts`
@@ -43,7 +44,11 @@ and user-configurable.
 Control message types today: `hello`, `hello-auth`, `roster`, `mesh-offer`,
 `mesh-answer`, `vote-start`, `vote-cast`, `vote-result`,
 `presenter-changed`, `peer-left`, `coordinator-handoff`,
-`session-ended`, `cursor`, `cursor-ping`, `chat`, `camera-state`.
+`session-ended`, `cursor`, `cursor-ping`, `chat`, `camera-state`,
+`display-state`, `board-attach`.
+
+Board CRDT updates and blob chunks travel on the `board` and `board-blob`
+channels after MLS is established. They are not stored by Bonjour.
 
 ## Sidecar protocol
 

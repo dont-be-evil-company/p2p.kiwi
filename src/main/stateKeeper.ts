@@ -38,6 +38,8 @@ export type SettingsData = {
   emergencyHotkey: EmergencyHotkey
   minimizeOnClose: boolean
   sessionDockEdge: 'top' | 'bottom' | 'left' | 'right'
+  scriptsEnabled: boolean
+  scriptShellEnabled: boolean
 }
 
 type Settings = {
@@ -69,6 +71,8 @@ const readStoredSettings = (stored: unknown): SettingsData => {
   return {
     ...defaultSettings,
     ...rest,
+    scriptsEnabled: rest.scriptsEnabled !== false,
+    scriptShellEnabled: rest.scriptShellEnabled === true,
     ...media,
     minimizeOnClose:
       typeof rest.minimizeOnClose === 'boolean'
@@ -103,6 +107,8 @@ export const defaultSettings: SettingsData = {
   emergencyHotkey: DEFAULT_EMERGENCY_HOTKEY,
   minimizeOnClose: false,
   sessionDockEdge: 'bottom',
+  scriptsEnabled: true,
+  scriptShellEnabled: false,
 }
 
 const readLatestSettings = async (): Promise<SettingsData> => {

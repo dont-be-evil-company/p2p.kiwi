@@ -42,6 +42,8 @@
     cameraEffectQuality: 'auto' as CameraEffectQuality,
   })
   let bonjourEnabled = $state(false)
+  let scriptsEnabled = $state(true)
+  let scriptShellEnabled = $state(false)
   let bonjourServerUrl = $state('https://bonjour.p2p.kiwi')
   let minimizeOnClose = $state(false)
   let emergencyHotkey = $state<EmergencyHotkey>({ ...DEFAULT_EMERGENCY_HOTKEY })
@@ -96,6 +98,8 @@
         bonjourEnabled,
         bonjourServerUrl,
         minimizeOnClose,
+        scriptsEnabled,
+        scriptShellEnabled,
         emergencyHotkey: Object.assign({}, emergencyHotkey),
       })
       const mediaPatch: Record<string, unknown> = {}
@@ -187,6 +191,8 @@
       backgrounds = (await window.KiwiApi.listCameraBackgrounds?.()) ?? []
       iceServersValue = settings.iceServers.map((srv) => JSON.stringify(srv)).join('\n')
       bonjourEnabled = settings.bonjourEnabled === true
+      scriptsEnabled = settings.scriptsEnabled !== false
+      scriptShellEnabled = settings.scriptShellEnabled === true
       bonjourServerUrl = settings.bonjourServerUrl || 'https://bonjour.p2p.kiwi'
       minimizeOnClose = settings.minimizeOnClose === true
       if (settings.emergencyHotkey) emergencyHotkey = settings.emergencyHotkey
@@ -427,6 +433,26 @@
                 disabled={e2eeEnabled}
               />
               {L.media_e2ee()}
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="fieldset">
+          <label class="label cursor-pointer justify-start gap-2">
+            <input bind:checked={scriptsEnabled} class="checkbox" type="checkbox" id="scripts_enabled" />
+            {L.scripts_enabled()}
+          </label>
+        </fieldset>
+        <fieldset class="fieldset">
+          <div class="tooltip tooltip-top" data-tip={L.script_shell_description()}>
+            <label class="label cursor-pointer justify-start gap-2">
+              <input
+                bind:checked={scriptShellEnabled}
+                class="checkbox"
+                type="checkbox"
+                id="script_shell"
+                disabled={!scriptsEnabled}
+              />
+              {L.script_shell_enabled()}
             </label>
           </div>
         </fieldset>

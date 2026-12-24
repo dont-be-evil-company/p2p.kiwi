@@ -19,6 +19,8 @@ tasks:
       - typesafe-i18n
     silent: true
   install:deps:
+    aliases:
+      - install
     desc: Installs all dependencies
     cmds:
       - pnpm install
@@ -47,7 +49,10 @@ tasks:
     silent: true
   dev:app:
     desc: Runs the app in development mode
+    aliases:
+      - dev
     cmds:
+      - pnpm run build
       - pnpm run dev
     silent: true
   dev:app:new:
@@ -57,19 +62,47 @@ tasks:
     cmds:
       - ./scripts/dev.sh
     silent: true
-  build:
-    desc: Builds the app
+  clean:
+    desc: Cleans the build artifacts
+    cmds:
+      - rm -rf dist/*
+      - rm -rf web/dist/*
+      - rm -rf web/.svelte-kit
+      - rm -rf web/node_modules
+      - rm -rf node_modules
+    silent: true
+  build:generate-icons:
+    desc: Generates application icons
+    cmds:
+      - ./scr ipts/generate-icons.sh
+    silent: true
+  build:app-shell:
+    desc: Builds the app shell
     cmds:
       - pnpm run build
     silent: true
   build:linux:deb:
     desc: Builds the app for Linux as a .deb package
     cmds:
+      - task clean
+      - task sidecar:build {{.CLI_ARGS}}
+      - task build:app-shell
       - electron-builder --linux deb {{.CLI_ARGS}}
     silent: true
-  build:windows:
-    desc: Builds the app for Linux as a .AppImage package
+  build:windows-on-linux:
+    env:
+      BUILD_FOR_PLATFORM: windows_on_linux
+      BUILD_FOR_ARCH: amd64
+      EXTRA_LINKER_FLAGS: /libpath:{{.HOME}}/.xwin/crt/lib/x86_64 /libpath:{{.HOME}}/.xwin/sdk/lib/um/x86_64 /libpath:{{.HOME}}/.xwin/sdk/lib/ucrt/x86_64
+    desc: |
+      Builds the windows app on Linux
+      Needs clang, xwin and wine (paru -S xwin wine clang)
+      and then run
+      xwin --accept-license splat --output ~/.xwin
     cmds:
+      - task clean
+      - task build:app-shell
+      - task sidecar:build:windows {{.CLI_ARGS}}
       - electron-builder --windows {{.CLI_ARGS}}
     silent: true
   build:linux:appimage:
@@ -99,6 +132,13 @@ tasks:
     silent: true
   sidecar:build:
     desc: Builds the native overlay sidecar
+    cmds:
+      - ./native/overlay-sidecar/scripts/build.sh native/overlay-sidecar/dist
+  sidecar:build:windows:
+    desc: Builds the native overlay sidecar
+    env:
+      BUILD_FOR_PLATFORM: Windows_NT
+      BUILD_FOR_ARCH: x64
     cmds:
       - ./native/overlay-sidecar/scripts/build.sh native/overlay-sidecar/dist
   sidecar:test:

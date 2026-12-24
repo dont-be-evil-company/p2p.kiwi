@@ -12,6 +12,7 @@
   import { sessionRoom as room } from './session/sessionStore.svelte'
   import { connectThrownText, iceFailureText } from './session/connectionFailureText'
   import { recoverFailedConnection } from './session/recoverFailedConnection'
+  import { boardState } from './board/boardState.svelte'
 
   let sessionStarted = $state(false)
   let connectionStringIsValid = $state<boolean | null>(null)
@@ -97,13 +98,14 @@
   onMount(async () => {
     const settings = await window.KiwiApi.getSettings()
     username = settings.username
+    await boardState.refreshList()
   })
 
   const onStartSessionButtonClick = async (): Promise<void> => {
     if (startingSession) return
     startingSession = true
     try {
-      const setupResult = await room.Setup()
+      const setupResult = await room.Setup(null, { resumeBoardId: boardState.resumeBoardId })
       if (setupResult === 'cancelled') return
       if (setupResult !== 'ok') {
         toast.show('error', L.screen_share_failed())
@@ -208,6 +210,15 @@
   {/if}
 
   {#if !sessionStarted}
+    <fieldset class="fieldset mb-4 max-w-xl">
+      <legend class="fieldset-legend">{L.board_resume()}</legend>
+      <select class="select select-bordered w-full" bind:value={boardState.resumeBoardId}>
+        <option value={null}>{L.board_new_session()}</option>
+        {#each boardState.boards as board (board.boardId)}
+          <option value={board.boardId}>{board.title}</option>
+        {/each}
+      </select>
+    </fieldset>
     <div class="flex flex-wrap gap-2 mb-4">
       <button
         class="btn btn-primary {startingSession ? 'pointer-events-none' : ''}"

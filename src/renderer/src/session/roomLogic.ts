@@ -239,6 +239,8 @@ export const authorizeControl = (
       return msg.peerId === ctx.sender ? 'accept' : 'reject'
     case 'display-state':
       return msg.peerId === ctx.sender && ctx.sender === ctx.presenterId ? 'accept' : 'reject'
+    case 'board-attach':
+      return ctx.sender === ctx.coordinatorId ? 'accept' : 'reject'
     case 'peer-left':
       return msg.peerId === ctx.sender ? 'accept' : 'reject'
     case 'remote-control-request':

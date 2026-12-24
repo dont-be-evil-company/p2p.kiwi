@@ -7,10 +7,9 @@
 	const SITE_NAME = 'p2p.kiwi';
 	const OG_IMAGE_PATH = '/opengraph.png';
 	const OG_IMAGE_ALT =
-		'p2p.kiwi — P2P screen sharing. Share your screen with anyone, anywhere, anytime.';
+		'p2p.kiwi - P2P screen sharing. Share your screen with anyone, anywhere, anytime.';
 
-	$: canonicalPath =
-		page.url.pathname === '/' ? '/' : page.url.pathname.replace(/\/$/, '');
+	$: canonicalPath = page.url.pathname === '/' ? '/' : page.url.pathname.replace(/\/$/, '');
 	$: canonicalUrl = `${SITE_ORIGIN}${canonicalPath}`;
 	$: ogImage = `${SITE_ORIGIN}${OG_IMAGE_PATH}`;
 </script>

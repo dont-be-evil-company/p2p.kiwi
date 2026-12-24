@@ -28,6 +28,8 @@ import { scaleResolutionDownBy } from './adaptive/qualityProfiles'
 
 export const REMOTE_INPUT_MOTION_LABEL = 'remote-input-motion'
 export const REMOTE_INPUT_ACTIONS_LABEL = 'remote-input-actions'
+export const BOARD_CHANNEL_LABEL = 'board'
+export const BOARD_BLOB_CHANNEL_LABEL = 'board-blob'
 export const MOTION_BACKPRESSURE_BYTES = 8 * 1024
 
 export type PeerLinkEvents = {
@@ -42,6 +44,9 @@ export type PeerLinkEvents = {
   onIceCandidate?: (candidate: RTCIceCandidateInit | null) => void
   onRemoteInputMotion?: (raw: string) => void
   onRemoteInputAction?: (raw: string) => void
+  onBoardMessage?: (raw: string) => void
+  onBoardBlob?: (frame: ArrayBuffer) => void
+  onBoardOpen?: () => void
 }
 
 type PeerLinkOptions = {
@@ -71,6 +76,8 @@ export class PeerLink {
   private mls: RTCDataChannel | null = null
   private remoteInputMotion: RTCDataChannel | null = null
   private remoteInputActions: RTCDataChannel | null = null
+  private board: RTCDataChannel | null = null
+  private boardBlob: RTCDataChannel | null = null
   private readonly events: PeerLinkEvents
   private makingOffer = false
   private ignoreOffer = false
@@ -181,6 +188,10 @@ export class PeerLink {
         ordered: true,
       })
       this.bindRemoteInput(this.remoteInputActions, 'action')
+      this.board = this.pc.createDataChannel(BOARD_CHANNEL_LABEL)
+      this.bindBoard(this.board)
+      this.boardBlob = this.pc.createDataChannel(BOARD_BLOB_CHANNEL_LABEL)
+      this.bindBoardBlob(this.boardBlob)
     } else {
       this.pc.ondatachannel = (event: RTCDataChannelEvent): void => {
         if (event.channel.label === 'control') {
@@ -198,6 +209,14 @@ export class PeerLink {
         if (event.channel.label === REMOTE_INPUT_ACTIONS_LABEL) {
           this.remoteInputActions = event.channel
           this.bindRemoteInput(event.channel, 'action')
+        }
+        if (event.channel.label === BOARD_CHANNEL_LABEL) {
+          this.board = event.channel
+          this.bindBoard(event.channel)
+        }
+        if (event.channel.label === BOARD_BLOB_CHANNEL_LABEL) {
+          this.boardBlob = event.channel
+          this.bindBoardBlob(event.channel)
         }
       }
     }
@@ -262,6 +281,28 @@ export class PeerLink {
       return true
     } catch (error) {
       console.warn('control send failed', error)
+      return false
+    }
+  }
+
+  sendBoard(raw: string): boolean {
+    if (!this.board || this.board.readyState !== 'open') return false
+    try {
+      this.board.send(raw)
+      return true
+    } catch (error) {
+      console.warn('board send failed', error)
+      return false
+    }
+  }
+
+  sendBoardBlob(frame: ArrayBuffer): boolean {
+    if (!this.boardBlob || this.boardBlob.readyState !== 'open') return false
+    try {
+      this.boardBlob.send(frame)
+      return true
+    } catch (error) {
+      console.warn('board blob send failed', error)
       return false
     }
   }
@@ -682,6 +723,27 @@ export class PeerLink {
     } catch (error) {
       console.warn('video setParameters failed', error)
       return false
+    }
+  }
+
+  private bindBoard(channel: RTCDataChannel): void {
+    channel.onmessage = (event: MessageEvent<string>): void => {
+      this.events.onBoardMessage?.(String(event.data))
+    }
+    let opened = false
+    const notifyOpen = (): void => {
+      if (opened) return
+      opened = true
+      this.events.onBoardOpen?.()
+    }
+    channel.onopen = notifyOpen
+    if (channel.readyState === 'open') queueMicrotask(notifyOpen)
+  }
+
+  private bindBoardBlob(channel: RTCDataChannel): void {
+    channel.binaryType = 'arraybuffer'
+    channel.onmessage = (event: MessageEvent<ArrayBuffer | string>): void => {
+      if (event.data instanceof ArrayBuffer) this.events.onBoardBlob?.(event.data)
     }
   }
 

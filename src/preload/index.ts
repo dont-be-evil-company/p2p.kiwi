@@ -328,6 +328,22 @@ const KiwiApi = {
   onSelectScreenShareSource: (handler: SelectScreenShareSourceHandler): void => {
     selectScreenShareSourceHandler = handler
   },
+  boards: {
+    list: () => ipcRenderer.invoke('boards:list'),
+    load: (boardId: string) => ipcRenderer.invoke('boards:load', boardId),
+    save: (payload: unknown) => ipcRenderer.invoke('boards:save', payload),
+    delete: (boardId: string) => ipcRenderer.invoke('boards:delete', boardId),
+    writeBlob: (boardId: string, hash: string, bytes: Uint8Array) =>
+      ipcRenderer.invoke('boards:writeBlob', boardId, hash, bytes),
+    readBlob: (boardId: string, hash: string) =>
+      ipcRenderer.invoke('boards:readBlob', boardId, hash),
+    writeHistory: (boardId: string, snapshotId: string, board: unknown) =>
+      ipcRenderer.invoke('boards:writeHistory', boardId, snapshotId, board),
+    readHistory: (boardId: string, snapshotId: string) =>
+      ipcRenderer.invoke('boards:readHistory', boardId, snapshotId),
+    export: (boardId: string) => ipcRenderer.invoke('boards:export', boardId),
+    import: (actorId: string) => ipcRenderer.invoke('boards:import', actorId),
+  },
   toggleCallOverlay: async (open: boolean): Promise<void> => {
     await ipcRenderer.invoke('toggleCallOverlay', open)
   },
@@ -454,6 +470,23 @@ const KiwiApi = {
       onIpc('bonjour:event', (event) => handler(event))
     },
   },
+  onKiwiCommand: (
+    handler: (command: { id: number; op: string; args: Record<string, unknown> }) => void,
+  ): void => {
+    onIpc('kiwi:command', (command) =>
+      handler(command as { id: number; op: string; args: Record<string, unknown> }),
+    )
+  },
+  kiwiCommandResult: (result: {
+    id: number
+    ok: boolean
+    value?: unknown
+    error?: string
+  }): void => {
+    ipcRenderer.send('kiwi:command-result', result)
+  },
+  runHook: (event: string, context: Record<string, unknown>): Promise<unknown[]> =>
+    ipcRenderer.invoke('hooks:run', event, context),
 }
 
 try {

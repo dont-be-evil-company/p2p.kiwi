@@ -19,6 +19,7 @@ connection metadata.
 
 - Chat, cursor, vote, presenter, kick, camera-state, and remote-input
   messages
+- Kiwi Board documents, files, voice memos, images, and history
 - Screen, camera, and microphone media
 - Device identity keys
 - MLS epoch secrets and exporters
@@ -39,6 +40,8 @@ connection metadata.
 
 - Application payloads and media keys are held by room members, not by
   TURN or a future SFU.
+- Board updates and blobs are sealed with MLS exporters `board` and
+  `board-blob`. Local board files are encrypted at rest.
   - Selective Forwarding Unit (SFU) is a media server used in WebRTC applications to forward audio,
     video, and screen-sharing streams between participants
 - Membership changes rotate the MLS epoch. A removed member cannot

@@ -31,6 +31,8 @@ export const APP_DOMAINS: AppDomain[] = [
   'remote-input',
   'camera-state',
   'media',
+  'board',
+  'board-blob',
 ]
 
 export type RosterPeer = {
@@ -188,6 +190,12 @@ export type DisplayStateMessage = Envelope & {
   active: boolean
 }
 
+export type BoardAttachMessage = Envelope & {
+  t: 'board-attach'
+  boardId: string
+  title: string
+}
+
 export type MlsControlMessage = Envelope & {
   t: 'mls'
   kind: 'key-package' | 'welcome' | 'commit'
@@ -218,6 +226,7 @@ export type ControlMessage =
   | ChatMessage
   | CameraStateMessage
   | DisplayStateMessage
+  | BoardAttachMessage
   | E2eeMessage
   | MlsControlMessage
   | RemoteControlRequestMessage
@@ -357,6 +366,8 @@ export const isControlMessage = (value: unknown): value is ControlMessage => {
       )
     case 'display-state':
       return isString(value.peerId) && typeof value.active === 'boolean'
+    case 'board-attach':
+      return isString(value.boardId) && isString(value.title)
     case 'e2ee':
       return (
         typeof value.epoch === 'number' &&
@@ -416,6 +427,8 @@ export const domainForControl = (msg: ControlMessage): AppDomain => {
       return 'cursor'
     case 'camera-state':
       return 'camera-state'
+    case 'board-attach':
+      return 'board'
     case 'remote-control-request':
     case 'remote-control-grant':
     case 'remote-control-status':

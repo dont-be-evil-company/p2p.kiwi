@@ -1,0 +1,418 @@
+.boards-page,
+.board-workspace {
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
+.board-workspace {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 280px;
+  min-height: 0;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+}
+
+.board-workspace.is-compact {
+  height: 100%;
+  min-height: 0;
+}
+
+.board-nav,
+.board-inspector,
+.board-history,
+.board-files,
+.board-chat,
+.board-doc {
+  min-height: 0;
+  overflow: auto;
+}
+
+.board-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-base-200);
+}
+
+.board-canvas,
+.board-doc,
+.board-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.board-canvas-stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+.board-canvas-editor {
+  position: absolute;
+  z-index: 2;
+  resize: none;
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--color-primary, #6ea8fe) 70%, transparent);
+  background: transparent;
+  color: inherit;
+  text-align: center;
+  outline: none;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+}
+
+.board-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: default;
+  outline: none;
+}
+
+.board-color-pickers .color-picker,
+.board-inspector .color-picker {
+  width: 2rem;
+}
+
+.board-doc-chrome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  background: var(--color-base-100);
+  padding: 0.5rem;
+}
+
+.board-doc-toolbar,
+.board-doc-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.board-doc-find {
+  width: 100%;
+  padding: 0 0.5rem 0.5rem;
+  background: var(--color-base-100);
+}
+
+.board-doc-menu {
+  position: relative;
+}
+
+.board-doc-menu-panel {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 10rem;
+  padding: 0.25rem;
+  border-radius: 0.5rem;
+  background: var(--color-base-100);
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 12%, transparent);
+  box-shadow: 0 8px 24px color-mix(in oklab, var(--color-base-content) 12%, transparent);
+}
+
+.board-doc-link-panel {
+  min-width: 16rem;
+  gap: 0.35rem;
+}
+
+.board-doc-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 12px;
+  padding: 28px 32px;
+  border-radius: var(--radius-box, 1rem);
+  background: var(--color-base-100);
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 10%, transparent);
+}
+
+.board-workspace .menu-title {
+  color: var(--color-base-content);
+  font-size: var(--text-lg);
+}
+
+.board-workspace ul.menu li button {
+  select: none;
+  text-select: none;
+  cursor: pointer;
+}
+
+.board-workspace ul.menu li:not(.menu-title) button {
+  font-size: var(--text-l);
+}
+
+.board-workspace ul.menu li:not(.menu-title) button:hover {
+  background-image: var(--gradient-primary);
+}
+
+.board-workspace ul.menu li:not(.menu-title) button.menu-active {
+  background-color: var(--color-primary);
+}
+
+.board-title-input {
+  min-width: 0;
+}
+
+.board-doc-editor .ProseMirror {
+  outline: none;
+  min-height: 240px;
+  line-height: 1.6;
+}
+
+.board-doc-editor .ProseMirror h1,
+.board-doc-editor .ProseMirror h2,
+.board-doc-editor .ProseMirror h3,
+.board-doc-editor .ProseMirror h4 {
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 1.1rem 0 0.5rem;
+}
+
+.board-doc-editor .ProseMirror h1 {
+  font-size: 1.9rem;
+}
+
+.board-doc-editor .ProseMirror h2 {
+  font-size: 1.5rem;
+}
+
+.board-doc-editor .ProseMirror h3 {
+  font-size: 1.25rem;
+}
+
+.board-doc-editor .ProseMirror h4 {
+  font-size: 1.1rem;
+}
+
+.board-doc-editor .ProseMirror p {
+  margin: 0 0 0.7rem;
+}
+
+.board-doc-editor .ProseMirror ul,
+.board-doc-editor .ProseMirror ol {
+  padding-left: 1.35rem;
+  margin: 0 0 0.7rem;
+}
+
+.board-doc-editor .ProseMirror ul {
+  list-style: disc;
+}
+
+.board-doc-editor .ProseMirror ol {
+  list-style: decimal;
+}
+
+.board-doc-editor .ProseMirror ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.2rem;
+}
+
+.board-doc-editor .ProseMirror ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+}
+
+.board-doc-editor .ProseMirror ul[data-type='taskList'] li > label {
+  margin-top: 0.3rem;
+}
+
+.board-doc-editor .ProseMirror blockquote {
+  margin: 0.8rem 0;
+  padding: 0.15rem 0 0.15rem 0.9rem;
+  border-left: 3px solid color-mix(in oklab, var(--color-primary, #6ea8fe) 70%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 78%, transparent);
+}
+
+.board-doc-editor .ProseMirror pre {
+  margin: 0.8rem 0;
+  padding: 0.8rem 1rem;
+  overflow: auto;
+  border-radius: 0.6rem;
+  background: color-mix(in oklab, var(--color-base-content) 8%, var(--color-base-100));
+  font-size: 0.9rem;
+}
+
+.board-doc-editor .ProseMirror code {
+  font-size: 0.9em;
+  padding: 0.1em 0.3em;
+  border-radius: 0.3rem;
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+}
+
+.board-doc-editor .ProseMirror pre code {
+  padding: 0;
+  background: transparent;
+}
+
+.board-doc-editor .ProseMirror hr {
+  border: 0;
+  border-top: 1px solid color-mix(in oklab, var(--color-base-content) 16%, transparent);
+  margin: 1.2rem 0;
+}
+
+.board-doc-editor .ProseMirror a {
+  color: var(--color-primary, #6ea8fe);
+  text-decoration: underline;
+}
+
+.board-doc-editor .ProseMirror mark {
+  border-radius: 0.2rem;
+  padding: 0 0.15em;
+}
+
+.board-doc-editor .ProseMirror img.board-doc-image,
+.board-doc-editor .ProseMirror img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.8rem 0;
+  border-radius: 0.5rem;
+}
+
+.board-doc-editor .find-and-replace-result {
+  background: color-mix(in oklab, var(--color-warning, #f5c542) 45%, transparent);
+}
+
+.board-doc-editor .find-and-replace-result-current {
+  background: color-mix(in oklab, var(--color-warning, #f5c542) 80%, transparent);
+}
+
+.board-doc-editor {
+  position: relative;
+}
+
+.board-doc-caret {
+  position: relative;
+  margin-left: -1px;
+  border-left: 2px solid;
+  pointer-events: none;
+}
+
+.board-doc-caret-label {
+  position: absolute;
+  top: -1.15em;
+  left: -2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.board-doc-selection {
+  border-radius: 2px;
+}
+
+.board-doc-pointer {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  width: 18px;
+  height: 18px;
+}
+
+.board-doc-pointer svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: var(--cursor-color);
+}
+
+.board-doc-pointer .name {
+  position: absolute;
+  left: 12px;
+  top: 16px;
+  white-space: nowrap;
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 11px;
+  color: var(--name-color);
+  background: var(--name-background);
+}
+
+.board-files img,
+.board-chat img,
+.board-inspector img,
+.board-files video,
+.board-chat video,
+.board-inspector video {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  object-position: left center;
+  align-self: flex-start;
+  border-radius: 0.5rem;
+}
+
+.board-files video,
+.board-chat video,
+.board-inspector video {
+  max-height: 220px;
+  background: #000;
+}
+
+.board-files iframe {
+  width: 100%;
+  max-height: 220px;
+  border: 0;
+  border-radius: 0.5rem;
+  background: #000;
+}
+
+.session-board {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-base-100);
+}
+
+.session-stage.dock-bottom .session-board {
+  padding-bottom: 88px;
+}
+
+.session-stage.dock-top .session-board {
+  padding-top: 88px;
+}
+
+.session-stage.dock-left .session-board {
+  padding-left: 88px;
+}
+
+.session-stage.dock-right .session-board {
+  padding-right: 88px;
+}
+
+.session-chat .board-chat {
+  flex: 1;
+  min-height: 0;
+}
+
+@media (max-width: 980px) {
+  .board-workspace {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  .board-inspector {
+    display: none;
+  }
+}

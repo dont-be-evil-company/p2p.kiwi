@@ -101,6 +101,8 @@ import {
   shouldPrepareJoinerCrypto,
 } from './e2eePolicy'
 import { debugLog, summarizePc, summarizeSdp } from '../debugLog.svelte'
+import { boardState } from '../board/boardState.svelte'
+import { boardSessionSync } from '../board/sessionSync'
 import {
   credentialPeerId,
   fingerprintFromPublicKey,
@@ -612,6 +614,16 @@ export class Room {
       v: PROTOCOL_VERSION,
       ...msg,
     })
+    const chat = boardState.board
+      ? Object.values(boardState.board.dots).find((dot) => dot.kind === 'chat')
+      : null
+    if (chat && boardState.engine) {
+      void boardState.engine.sendMessage({
+        chatId: chat.id,
+        messageType: 'text',
+        text: trimmed,
+      })
+    }
     this.syncCallOverlay()
   }
 
@@ -841,7 +853,7 @@ export class Room {
 
   async Setup(
     v: HTMLVideoElement | null = null,
-    opts?: { captureDisplay?: boolean },
+    opts?: { captureDisplay?: boolean; resumeBoardId?: string | null },
   ): Promise<'ok' | 'cancelled' | 'failed'> {
     debugLog.info('room', 'Setup start', {
       hasVideoEl: Boolean(v),
@@ -872,6 +884,15 @@ export class Room {
     this.e2eeError = null
     this.identityChanged = false
     await this.loadDeviceIdentity()
+    await boardState.setActor({
+      id: this.identity?.fingerprint ?? this.localPeerId,
+      name: this.username,
+      color: this.backgroundColor,
+      foregroundColor: this.foregroundColor,
+    })
+    if (!v) {
+      await boardState.ensureSessionBoard(opts?.resumeBoardId ?? boardState.resumeBoardId)
+    }
     if (!v && this.e2eeFailClosed()) {
       await this.initHostCrypto()
       if (!this.e2eeActive) {
@@ -1782,6 +1803,25 @@ export class Room {
   private async flushAfterMls(link: PeerLink): Promise<void> {
     await this.flushPendingE2ee(link)
     await this.flushPendingOutbound()
+    this.attachBoardSync()
+    const boardId = boardState.engine?.currentBoardId()
+    if (this.isCoordinator && boardId) {
+      void this.sendEncrypted(link, {
+        t: 'board-attach',
+        v: PROTOCOL_VERSION,
+        boardId,
+        title: boardState.engine?.tryBoard()?.title ?? 'Kiwi Board',
+      })
+    }
+    void boardSessionSync.onBoardOpen(link)
+  }
+
+  private attachBoardSync(): void {
+    if (!this.crypto) return
+    boardSessionSync.attach({
+      crypto: this.crypto,
+      links: () => this.links.values(),
+    })
   }
 
   private enqueueOutbound(msg: ControlMessage, to: string | null = null): void {
@@ -1902,6 +1942,15 @@ export class Room {
         },
         onMlsFrame: (frame) => {
           this.enqueueMls(() => this.onMlsFrame(link, frame))
+        },
+        onBoardOpen: () => {
+          void boardSessionSync.onBoardOpen(link)
+        },
+        onBoardMessage: (raw) => {
+          void boardSessionSync.onBoardMessage(link, raw)
+        },
+        onBoardBlob: (frame) => {
+          void boardSessionSync.onBoardBlob(frame)
         },
         onNegotiationOffer: (sdp) => {
           const routePeer = link.remotePeerId ?? link.expectedPeerId
@@ -2305,6 +2354,12 @@ export class Room {
         break
       case 'display-state':
         this.onDisplayState(inner)
+        break
+      case 'board-attach':
+        void boardState.attachRemoteBoard(inner.boardId, inner.title).then(() => {
+          this.attachBoardSync()
+          void boardSessionSync.syncOpenLinks()
+        })
         break
       case 'remote-control-request':
         this.onRemoteControlRequest(inner)
@@ -4238,6 +4293,8 @@ export class Room {
 
   private async teardown(quiet: boolean): Promise<void> {
     this.roomGeneration += 1
+    boardSessionSync.detach()
+    await boardState.saveNow()
     await this.stopScreenRecording()
     this.quietClose = quiet
     this.clearVoteTimer()

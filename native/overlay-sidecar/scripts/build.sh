@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${1:-$ROOT/dist}"
 BIN_NAME="${SIDECAR_BIN_NAME:-p2p-kiwi-sidecar}"
+EXTRA_LINKER_FLAGS="${EXTRA_LINKER_FLAGS:-""}"
 mkdir -p "$OUT_DIR"
 
 ODIN="${ODIN:-odin}"
@@ -94,13 +95,13 @@ gen_maple_mono_h() {
 gen_cursor_png_h
 gen_maple_mono_h
 
+BUILD_FOR_PLATFORM="${BUILD_FOR_PLATFORM:-$(uname -s)}"
+BUILD_FOR_ARCH="${BUILD_FOR_ARCH:-$(uname -m)}"
 EXTRA_FLAGS=()
-UNAME="$(uname -s)"
-ARCH="$(uname -m)"
 CC="${CC:-cc}"
 SKIP_FINAL_BUILD=0
 
-case "$UNAME" in
+case "$BUILD_FOR_PLATFORM" in
   Linux)
     DRAW_OBJ="$OUT_DIR/overlay_draw.o"
     LINUX_OBJ="$OUT_DIR/overlay_linux.o"
@@ -154,12 +155,12 @@ case "$UNAME" in
       rm -f "$ARM_BIN" "$AMD_BIN"
       assert_universal_sidecar "$OUT_DIR/$BIN_NAME"
       echo "built $OUT_DIR/$BIN_NAME (Darwin universal)"
-    elif [[ "$ARCH" == "x86_64" ]]; then
+    elif [[ "$BUILD_FOR_ARCH" == "x86_64" ]]; then
       build_darwin x86_64 darwin_amd64 host "$OUT_DIR/$BIN_NAME"
-      echo "built $OUT_DIR/$BIN_NAME ($UNAME $ARCH)"
+      echo "built $OUT_DIR/$BIN_NAME ($BUILD_FOR_PLATFORM $BUILD_FOR_ARCH)"
     else
       build_darwin arm64 darwin_arm64 host "$OUT_DIR/$BIN_NAME"
-      echo "built $OUT_DIR/$BIN_NAME ($UNAME $ARCH)"
+      echo "built $OUT_DIR/$BIN_NAME ($BUILD_FOR_PLATFORM $BUILD_FOR_ARCH)"
     fi
     SKIP_FINAL_BUILD=1
     ;;
@@ -203,15 +204,49 @@ case "$UNAME" in
       -out:"$BIN_NAME" \
       -o:speed
     popd >/dev/null
-
-    echo "built $ROOT/dist/$BIN_NAME ($UNAME $ARCH)"
+    echo "built $ROOT/dist/$BIN_NAME ($BUILD_FOR_PLATFORM $BUILD_FOR_ARCH)"
     popd >/dev/null
 
+    SKIP_FINAL_BUILD=1
+    ;;
+  windows_on_linux)
+    compile_win_obj() {
+      local src="$1"
+      local obj="$2"
+      clang --target=x86_64-pc-windows-msvc \
+        -isystem "$HOME/.xwin/crt/include" \
+        -isystem "$HOME/.xwin/sdk/include/ucrt" \
+        -isystem "$HOME/.xwin/sdk/include/um" \
+        -isystem "$HOME/.xwin/sdk/include/shared" \
+        -c c/overlay_win32.c -o overlay_win32.obj
+    }
+
+    pushd "$ROOT" >/dev/null
+
+    mkdir -p dist
+
+    compile_win_obj c/overlay_draw.c dist/overlay_draw.obj
+    compile_win_obj c/overlay_win32.c dist/overlay_win32.obj
+    compile_win_obj c/input_win32.c dist/input_win32.obj
+
+    BIN_NAME="${BIN_NAME}.exe"
+
+    # Odin on Windows emits per-package .obj files next to -out but
+    # invokes link.exe with bare filenames, so CWD must be the output dir.
+    pushd dist >/dev/null
+    "$ODIN" build .. \
+      -target:windows_amd64 \
+      -extra-linker-flags:"$EXTRA_LINKER_FLAGS" \
+      -out:"$BIN_NAME" \
+      -o:speed
+    popd >/dev/null
+    echo "built $ROOT/dist/$BIN_NAME ($BUILD_FOR_PLATFORM $BUILD_FOR_ARCH)"
+    popd >/dev/null
     SKIP_FINAL_BUILD=1
     ;;
 esac
 
 if [[ "$SKIP_FINAL_BUILD" -eq 0 ]]; then
   "$ODIN" build "$ROOT" -out:"$OUT_DIR/$BIN_NAME" -o:speed "${EXTRA_FLAGS[@]}"
-  echo "built $OUT_DIR/$BIN_NAME ($UNAME $ARCH)"
+  echo "built $OUT_DIR/$BIN_NAME ($BUILD_FOR_PLATFORM $BUILD_FOR_ARCH)"
 fi

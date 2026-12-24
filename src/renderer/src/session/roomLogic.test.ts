@@ -460,6 +460,31 @@ describe('pickRemoteCameraAndDisplay', () => {
 })
 
 describe('authorizeControl', () => {
+  it('accepts board-attach only from the coordinator', () => {
+    const ctx = {
+      sender: 'alice',
+      presenterId: 'alice',
+      coordinatorId: 'alice',
+      memberIds: ['alice', 'bob'],
+      activeVote: null,
+      now: 1_000,
+      cooldownUntil: 0,
+      acceptedPresenterId: null,
+    }
+    expect(
+      authorizeControl(
+        { t: 'board-attach', v: 1, boardId: 'boardtestid01', title: 'Session' },
+        ctx,
+      ),
+    ).toBe('accept')
+    expect(
+      authorizeControl(
+        { t: 'board-attach', v: 1, boardId: 'boardtestid01', title: 'Session' },
+        { ...ctx, sender: 'bob' },
+      ),
+    ).toBe('reject')
+  })
+
   const base = (
     sender: string,
     overrides: Partial<ControlAuthContext> = {},

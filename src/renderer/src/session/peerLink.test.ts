@@ -285,7 +285,14 @@ describe('PeerLink video senders', () => {
     })
     const pc = link.pc as unknown as MockRTCPeerConnection
     const labels = pc.createDataChannel.mock.calls.map((call) => call[0])
-    expect(labels).toEqual(['control', 'mls', 'remote-input-motion', 'remote-input-actions'])
+    expect(labels).toEqual([
+      'control',
+      'mls',
+      'remote-input-motion',
+      'remote-input-actions',
+      'board',
+      'board-blob',
+    ])
     expect(pc.createDataChannel.mock.calls[2]?.[1]).toEqual({
       ordered: false,
       maxRetransmits: 0,

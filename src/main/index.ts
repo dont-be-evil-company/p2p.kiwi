@@ -15,6 +15,7 @@ import { initUpdater } from './updater'
 import { onSettingsSaved } from './settingsBus'
 import { createTray } from './tray'
 import { createOsNotifications } from './osNotifications'
+import { kiwiControl } from './control/server'
 import { defaultTrayStatus, isTrayStatus, type TrayStatus } from '../shared/tray'
 
 applyChromiumFlags()
@@ -280,6 +281,10 @@ if (!hasSingleInstanceLock) {
     if (coldStartUrl) pendingKiwiUrl = coldStartUrl
 
     await createWindow()
+    kiwiControl.attach({
+      getWindow: () => (MAIN_WINDOW && !MAIN_WINDOW.isDestroyed() ? MAIN_WINDOW : null),
+    })
+    await kiwiControl.start()
     applyTray(Boolean(prefs.minimizeOnClose))
     onSettingsSaved((next) => applyTray(Boolean(next.minimizeOnClose)))
     initUpdater(() => (MAIN_WINDOW && !MAIN_WINDOW.isDestroyed() ? MAIN_WINDOW : null))
@@ -301,5 +306,6 @@ if (!hasSingleInstanceLock) {
 
   app.on('before-quit', () => {
     void sidecarManager.stop()
+    kiwiControl.stop()
   })
 }

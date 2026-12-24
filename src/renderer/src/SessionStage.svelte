@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, type Snippet } from 'svelte'
+  import { on } from 'svelte/events'
   import { L } from './translations'
   import { appState } from './appState.svelte'
   import { toast } from './toastState.svelte'
@@ -24,6 +25,9 @@
   import { syncScopedNotifications } from './osNotify'
   import { isMacTitleBar, watchTitleBarColors } from './titleBar'
   import WindowControls from './WindowControls.svelte'
+  import BoardWorkspace from './board/BoardWorkspace.svelte'
+  import BoardChat from './board/BoardChat.svelte'
+  import { boardState } from './board/boardState.svelte'
 
   let {
     room,
@@ -55,6 +59,7 @@
   let openPeerId = $state<string | null>(null)
   let encryptionOpen = $state(false)
   let chatOpen = $state(false)
+  let boardOpen = $state(false)
   let brokenAvatars = $state<string[]>([])
   let chatDraft = $state('')
   let chatThread = $state<HTMLDivElement | undefined>()
@@ -315,7 +320,11 @@
       })
     }
     let fullscreenWas = false
-    const syncCapture = (): void => {
+    let captureAlive = true
+    let captureSyncQueued = false
+    const applyCapture = (): void => {
+      captureSyncQueued = false
+      if (!captureAlive) return
       const fullscreen = videoIsFullscreen()
       if (fullscreen && !fullscreenWas) pointerNearEdge = true
       fullscreenWas = fullscreen
@@ -325,24 +334,30 @@
       void window.KiwiApi.remoteControl.setLocalCapture(capturing)
       requestKeyboardLock(fullscreen ? (keyboardGrant ? 'all' : 'escape') : 'off')
     }
+    const syncCapture = (): void => {
+      if (captureSyncQueued) return
+      captureSyncQueued = true
+      queueMicrotask(applyCapture)
+    }
     const unsubLocalKey = window.KiwiApi.remoteControl.onLocalKey((event) => {
       if (!localGrant?.keyboard) return
       forwardRemoteKey(event)
     })
-    window.addEventListener('keydown', down, true)
-    window.addEventListener('keyup', up, true)
-    document.addEventListener('fullscreenchange', syncCapture)
-    document.addEventListener('focusin', syncCapture)
-    document.addEventListener('focusout', syncCapture)
+    const offKeyDown = on(window, 'keydown', down as EventListener, { capture: true })
+    const offKeyUp = on(window, 'keyup', up as EventListener, { capture: true })
+    const offFullscreen = on(document, 'fullscreenchange', syncCapture)
+    const offFocusIn = on(document, 'focusin', syncCapture)
+    const offFocusOut = on(document, 'focusout', syncCapture)
     syncCapture()
     return (): void => {
+      captureAlive = false
       unsubLocalKey()
       void window.KiwiApi.remoteControl.setLocalCapture(false)
-      window.removeEventListener('keydown', down, true)
-      window.removeEventListener('keyup', up, true)
-      document.removeEventListener('fullscreenchange', syncCapture)
-      document.removeEventListener('focusin', syncCapture)
-      document.removeEventListener('focusout', syncCapture)
+      offKeyDown()
+      offKeyUp()
+      offFullscreen()
+      offFocusIn()
+      offFocusOut()
       navigator.keyboard?.unlock()
     }
   })
@@ -420,8 +435,7 @@
       audioMenuOpen = false
       cameraMenuOpen = false
     }
-    window.addEventListener('pointerdown', closePops)
-    return () => window.removeEventListener('pointerdown', closePops)
+    return on(window, 'pointerdown', closePops as EventListener)
   })
 
   const peerInitial = (name: string): string => {
@@ -559,11 +573,11 @@
       if (!dragging) return
       dragging = false
     }
-    document.addEventListener('mousemove', move)
-    document.addEventListener('mouseup', up)
+    const offMove = on(document, 'mousemove', move as EventListener)
+    const offUp = on(document, 'mouseup', up)
     return () => {
-      document.removeEventListener('mousemove', move)
-      document.removeEventListener('mouseup', up)
+      offMove()
+      offUp()
     }
   })
 
@@ -577,6 +591,18 @@
     void room.chatMessages.length
     void chatOpen
     if (chatThread) chatThread.scrollTop = chatThread.scrollHeight
+  })
+
+  $effect(() => {
+    const stage = videoStage
+    if (!stage) return undefined
+    const resetStageScroll = (): void => {
+      if (stage.scrollLeft) stage.scrollLeft = 0
+      if (stage.scrollTop) stage.scrollTop = 0
+    }
+    resetStageScroll()
+    stage.addEventListener('scroll', resetStageScroll)
+    return () => stage.removeEventListener('scroll', resetStageScroll)
   })
 
   const onDisplayStreamToggle = (): void => {
@@ -877,26 +903,37 @@
           <i class="fa-solid fa-xmark"></i>
         </button>
       </header>
-      <div class="session-chat-thread" bind:this={chatThread}>
-        {#each room.chatMessages as message (message.id)}
-          <div class="call-message" class:is-local={message.from === room.localPeerId}>
-            <div class="call-message-meta">
-              <span>{message.name}</span>
-              <time>{formatChatTime(message.at)}</time>
-            </div>
-            <p>{message.text}</p>
+      {#if boardState.board}
+        {@const chat = Object.values(boardState.board.dots).find((dot) => dot.kind === 'chat')}
+        {#if chat}
+          <BoardChat chatId={chat.id} />
+        {:else}
+          <div class="flex flex-1 items-center justify-center p-4 text-center opacity-70">
+            <p>{L.board_chat_empty()}</p>
           </div>
-        {/each}
-      </div>
-      <form class="call-compose" onsubmit={onChatSubmit}>
-        <input
-          class="session-input"
-          bind:value={chatDraft}
-          placeholder={L.chat_placeholder()}
-          maxlength="2000"
-        />
-        <button class="session-btn session-btn-accent" type="submit">{L.send()}</button>
-      </form>
+        {/if}
+      {:else}
+        <div class="session-chat-thread" bind:this={chatThread}>
+          {#each room.chatMessages as message (message.id)}
+            <div class="call-message" class:is-local={message.from === room.localPeerId}>
+              <div class="call-message-meta">
+                <span>{message.name}</span>
+                <time>{formatChatTime(message.at)}</time>
+              </div>
+              <p>{message.text}</p>
+            </div>
+          {/each}
+        </div>
+        <form class="call-compose" onsubmit={onChatSubmit}>
+          <input
+            class="session-input"
+            bind:value={chatDraft}
+            placeholder={L.chat_placeholder()}
+            maxlength="2000"
+          />
+          <button class="session-btn session-btn-accent" type="submit">{L.send()}</button>
+        </form>
+      {/if}
     </aside>
 
     {#if showBrokenVideo}
@@ -1367,6 +1404,16 @@
           >
             <i class="fa-solid fa-comment"></i>
           </button>
+          <button
+            type="button"
+            class="dock-btn {boardOpen ? 'is-on' : ''}"
+            title={L.board_open()}
+            aria-label={L.board_open()}
+            aria-pressed={boardOpen}
+            onclick={() => (boardOpen = !boardOpen)}
+          >
+            <i class="fa-solid fa-people-carry-box"></i>
+          </button>
           <div class="invite-anchor" data-session-pop>
             <button
               type="button"
@@ -1459,6 +1506,12 @@
         </div>
       </div>
     </div>
+
+    {#if boardOpen && boardState.board}
+      <div class="session-board">
+        <BoardWorkspace compact onBack={() => (boardOpen = false)} />
+      </div>
+    {/if}
 
     <SessionEndedOverlay
       reason={room.sessionEndedReason}

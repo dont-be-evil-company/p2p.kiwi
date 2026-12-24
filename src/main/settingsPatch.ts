@@ -132,6 +132,18 @@ export const validateSettingsPatch = (
     }
     patch.sessionDockEdge = value.sessionDockEdge as SettingsData['sessionDockEdge']
   }
+  if ('scriptsEnabled' in value) {
+    if (typeof value.scriptsEnabled !== 'boolean') {
+      return { ok: false, error: 'Invalid scriptsEnabled' }
+    }
+    patch.scriptsEnabled = value.scriptsEnabled
+  }
+  if ('scriptShellEnabled' in value) {
+    if (typeof value.scriptShellEnabled !== 'boolean') {
+      return { ok: false, error: 'Invalid scriptShellEnabled' }
+    }
+    patch.scriptShellEnabled = value.scriptShellEnabled
+  }
 
   const mediaPatch = validateMediaSettingsPatch(
     Object.fromEntries(

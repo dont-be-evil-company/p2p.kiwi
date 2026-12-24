@@ -37,6 +37,17 @@
       <strong>{!appState.isHosting ? L.host_a_session() : L.hosting_a_session()}</strong>
     </button>
     <button
+      class="btn {appState.activeView === 'boards' ? 'btn-primary' : 'btn-ghost'}"
+      data-action="boards"
+      onclick={handleTopButtonsClick}
+      disabled={!appState.navigationEnabled}
+    >
+      <span class="icon">
+        <i class="fa-solid fa-people-carry-box"></i>
+      </span>
+      <strong>{L.boards()}</strong>
+    </button>
+    <button
       class="btn {appState.activeView === 'settings' ? 'btn-primary' : 'btn-ghost'}"
       data-action="settings"
       onclick={handleTopButtonsClick}

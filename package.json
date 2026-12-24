@@ -1,6 +1,6 @@
 {
   "name": "p2p.kiwi",
-  "version": "4.5.0",
+  "version": "4.6.0",
   "description": "p2p.kiwi is a simple and easy-to-use screen sharing tool for Mac, Windows, and Linux.",
   "homepage": "https://p2p.kiwi",
   "license": "MIT",
@@ -37,7 +37,8 @@
     "sidecar:test": "./native/overlay-sidecar/scripts/test.sh",
     "sidecar:dev": "./native/overlay-sidecar/scripts/build.sh native/overlay-sidecar/dist",
     "sidecar:package": "./native/overlay-sidecar/scripts/build.sh native/overlay-sidecar/dist",
-    "translations:watch": "typesafe-i18n"
+    "translations:watch": "typesafe-i18n",
+    "kiwi": "tsx ./scripts/kiwi.ts"
   },
   "dependencies": {
     "@electron-toolkit/preload": "3.0.2",
@@ -46,12 +47,33 @@
     "@mediapipe/tasks-vision": "1.5.0",
     "@noble/curves": "2.5.0",
     "@noble/hashes": "2.5.0",
+    "@tiptap/core": "3.35.3",
+    "@tiptap/extension-collaboration": "3.35.3",
+    "@tiptap/extension-collaboration-caret": "3.35.3",
+    "@tiptap/extension-find-and-replace": "3.35.3",
+    "@tiptap/extension-highlight": "3.35.3",
+    "@tiptap/extension-image": "3.35.3",
+    "@tiptap/extension-list": "3.35.3",
+    "@tiptap/extension-subscript": "3.35.3",
+    "@tiptap/extension-superscript": "3.35.3",
+    "@tiptap/extension-task-item": "3.35.3",
+    "@tiptap/extension-task-list": "3.35.3",
+    "@tiptap/extension-text-align": "3.35.3",
+    "@tiptap/extension-text-style": "3.35.3",
+    "@tiptap/extension-typography": "3.35.3",
+    "@tiptap/extension-unique-id": "3.35.3",
+    "@tiptap/pm": "3.35.3",
+    "@tiptap/starter-kit": "3.35.3",
+    "@tiptap/y-tiptap": "^3.3.3",
     "electron-log": "5.4.4",
     "electron-settings": "4.0.4",
     "electron-updater": "6.8.12",
+    "fflate": "0.8.4",
     "sdp-compact": "0.0.11",
     "ts-mls": "2.0.0",
-    "typesafe-i18n": "5.27.1"
+    "typesafe-i18n": "5.27.1",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
   },
   "devDependencies": {
     "@electron-toolkit/tsconfig": "2.0.0",

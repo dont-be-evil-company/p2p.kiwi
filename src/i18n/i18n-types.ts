@@ -34,6 +34,10 @@ type RootTranslation = {
 	 */
 	cancel: string
 	/**
+	 * A​c​c​e​p​t
+	 */
+	accept: string
+	/**
 	 * C​o​d​e​ ​o​f​ ​c​o​n​d​u​c​t
 	 */
 	code_of_conduct: string
@@ -563,6 +567,18 @@ type RootTranslation = {
 	 */
 	debug_logs: string
 	/**
+	 * E​n​a​b​l​e​ ​L​u​a​ ​s​c​r​i​p​t​s​ ​a​n​d​ ​h​o​o​k​s
+	 */
+	scripts_enabled: string
+	/**
+	 * A​l​l​o​w​ ​s​c​r​i​p​t​s​ ​t​o​ ​r​u​n​ ​s​h​e​l​l​ ​c​o​m​m​a​n​d​s
+	 */
+	script_shell_enabled: string
+	/**
+	 * S​c​r​i​p​t​s​ ​s​t​a​y​ ​s​a​n​d​b​o​x​e​d​ ​u​n​l​e​s​s​ ​t​h​i​s​ ​i​s​ ​o​n​.​ ​S​h​e​l​l​ ​a​c​c​e​s​s​ ​c​a​n​ ​c​h​a​n​g​e​ ​f​i​l​e​s​ ​a​n​d​ ​r​u​n​ ​p​r​o​g​r​a​m​s​ ​o​n​ ​t​h​i​s​ ​c​o​m​p​u​t​e​r​.
+	 */
+	script_shell_description: string
+	/**
 	 * S​h​o​w​ ​a​ ​D​e​b​u​g​ ​p​a​g​e​ ​w​i​t​h​ ​c​o​n​n​e​c​t​i​o​n​ ​a​n​d​ ​W​e​b​R​T​C​ ​l​o​g​s​.​ ​T​u​r​n​ ​t​h​i​s​ ​o​n​ ​b​e​f​o​r​e​ ​r​e​p​r​o​d​u​c​i​n​g​ ​a​ ​p​r​o​b​l​e​m​,​ ​t​h​e​n​ ​c​o​p​y​ ​t​h​e​ ​l​o​g​.
 	 */
 	debug_logs_description: string
@@ -778,6 +794,11 @@ type RootTranslation = {
 	 * R​e​m​o​v​e
 	 */
 	bonjour_remove: string
+	/**
+	 * R​e​m​o​v​e​ ​{​u​s​e​r​n​a​m​e​}​ ​f​r​o​m​ ​y​o​u​r​ ​c​o​n​t​a​c​t​s​?
+	 * @param {unknown} username
+	 */
+	bonjour_remove_confirm: RequiredParams<'username'>
 	/**
 	 * L​i​s​t​s
 	 */
@@ -1045,6 +1066,404 @@ type RootTranslation = {
 	 * U​p​d​a​t​e​ ​f​a​i​l​e​d
 	 */
 	update_failed: string
+	/**
+	 * B​o​a​r​d​s
+	 */
+	boards: string
+	/**
+	 * N​e​w​ ​b​o​a​r​d
+	 */
+	board_new: string
+	/**
+	 * I​m​p​o​r​t​ ​b​o​a​r​d
+	 */
+	board_import: string
+	/**
+	 * E​x​p​o​r​t​ ​b​o​a​r​d
+	 */
+	board_export: string
+	/**
+	 * D​e​l​e​t​e
+	 */
+	board_delete: string
+	/**
+	 * C​a​n​v​a​s​e​s
+	 */
+	board_canvases: string
+	/**
+	 * D​o​c​s
+	 */
+	board_docs: string
+	/**
+	 * F​i​l​e​s
+	 */
+	board_files: string
+	/**
+	 * C​h​a​t​s
+	 */
+	board_chats: string
+	/**
+	 * H​i​s​t​o​r​y
+	 */
+	board_history: string
+	/**
+	 * P​i​c​k​ ​a​ ​c​a​n​v​a​s​,​ ​d​o​c​,​ ​f​i​l​e​ ​l​i​b​r​a​r​y​,​ ​o​r​ ​c​h​a​t​.
+	 */
+	board_pick: string
+	/**
+	 * R​e​s​u​m​e​ ​b​o​a​r​d
+	 */
+	board_resume: string
+	/**
+	 * N​e​w​ ​b​o​a​r​d​ ​f​o​r​ ​t​h​i​s​ ​s​e​s​s​i​o​n
+	 */
+	board_new_session: string
+	/**
+	 * O​p​e​n
+	 */
+	board_open: string
+	/**
+	 * B​a​c​k​ ​t​o​ ​c​a​l​l
+	 */
+	board_back_to_call: string
+	/**
+	 * R​e​n​a​m​e​ ​b​o​a​r​d
+	 */
+	board_rename: string
+	/**
+	 * N​o​ ​b​o​a​r​d​s​ ​y​e​t​.​ ​C​r​e​a​t​e​ ​o​n​e​ ​o​r​ ​i​m​p​o​r​t​ ​a​ ​.​k​i​w​i​b​o​a​r​d​.​z​i​p​ ​f​i​l​e​.
+	 */
+	board_empty: string
+	/**
+	 * U​p​l​o​a​d​ ​f​i​l​e
+	 */
+	board_upload: string
+	/**
+	 * I​m​a​g​e
+	 */
+	board_image: string
+	/**
+	 * V​i​d​e​o
+	 */
+	board_video: string
+	/**
+	 * V​o​i​c​e
+	 */
+	board_voice: string
+	/**
+	 * S​t​o​p​ ​r​e​c​o​r​d​i​n​g
+	 */
+	board_recording: string
+	/**
+	 * C​o​u​l​d​ ​n​o​t​ ​r​e​c​o​r​d​ ​a​u​d​i​o​.
+	 */
+	board_voice_failed: string
+	/**
+	 * L​i​n​k
+	 */
+	board_link: string
+	/**
+	 * U​n​l​i​n​k
+	 */
+	board_unlink: string
+	/**
+	 * L​i​n​k​ ​t​o​…
+	 */
+	board_link_to: string
+	/**
+	 * L​i​n​k​e​d​ ​d​o​t​s
+	 */
+	board_linked: string
+	/**
+	 * C​r​e​a​t​e​d​ ​b​y
+	 */
+	board_created_by: string
+	/**
+	 * C​r​e​a​t​e​d​ ​a​t
+	 */
+	board_created_at: string
+	/**
+	 * L​a​s​t​ ​m​o​d​i​f​i​e​d​ ​b​y
+	 */
+	board_modified_by: string
+	/**
+	 * L​a​s​t​ ​m​o​d​i​f​i​e​d​ ​a​t
+	 */
+	board_modified_at: string
+	/**
+	 * S​e​l​e​c​t​ ​a​ ​d​o​t​ ​t​o​ ​s​e​e​ ​m​e​t​a​d​a​t​a​ ​a​n​d​ ​l​i​n​k​s​.
+	 */
+	board_select_dot: string
+	/**
+	 * C​h​e​c​k​p​o​i​n​t
+	 */
+	board_checkpoint: string
+	/**
+	 * R​e​v​e​r​t
+	 */
+	board_revert: string
+	/**
+	 * D​i​f​f
+	 */
+	board_diff: string
+	/**
+	 * F​r​o​m
+	 */
+	board_from: string
+	/**
+	 * C​u​r​r​e​n​t
+	 */
+	board_current: string
+	/**
+	 * L​i​n​k​ ​s​e​l​e​c​t​i​o​n
+	 */
+	board_link_selection: string
+	/**
+	 * C​o​n​f​l​i​c​t​i​n​g​ ​v​e​r​s​i​o​n​s​ ​a​r​e​ ​s​t​o​r​e​d​.​ ​P​i​c​k​ ​o​n​e​ ​f​r​o​m​ ​h​i​s​t​o​r​y​ ​o​r​ ​r​e​p​l​a​c​e​ ​t​h​e​ ​f​i​l​e​.
+	 */
+	board_conflict: string
+	/**
+	 * S​e​l​e​c​t
+	 */
+	board_tool_select: string
+	/**
+	 * P​a​n
+	 */
+	board_tool_pan: string
+	/**
+	 * R​e​c​t​a​n​g​l​e
+	 */
+	board_tool_rect: string
+	/**
+	 * E​l​l​i​p​s​e
+	 */
+	board_tool_ellipse: string
+	/**
+	 * D​i​a​m​o​n​d
+	 */
+	board_tool_diamond: string
+	/**
+	 * L​i​n​e
+	 */
+	board_tool_line: string
+	/**
+	 * A​r​r​o​w
+	 */
+	board_tool_arrow: string
+	/**
+	 * F​r​e​e​h​a​n​d
+	 */
+	board_tool_freehand: string
+	/**
+	 * T​e​x​t
+	 */
+	board_tool_text: string
+	/**
+	 * B​o​l​d
+	 */
+	board_bold: string
+	/**
+	 * I​t​a​l​i​c
+	 */
+	board_italic: string
+	/**
+	 * U​n​d​e​r​l​i​n​e
+	 */
+	board_underline: string
+	/**
+	 * S​t​r​i​k​e​t​h​r​o​u​g​h
+	 */
+	board_strike: string
+	/**
+	 * I​n​l​i​n​e​ ​c​o​d​e
+	 */
+	board_code: string
+	/**
+	 * H​i​g​h​l​i​g​h​t
+	 */
+	board_highlight: string
+	/**
+	 * S​u​b​s​c​r​i​p​t
+	 */
+	board_subscript: string
+	/**
+	 * S​u​p​e​r​s​c​r​i​p​t
+	 */
+	board_superscript: string
+	/**
+	 * H​e​a​d​i​n​g
+	 */
+	board_heading: string
+	/**
+	 * H​e​a​d​i​n​g​ ​1
+	 */
+	board_heading_1: string
+	/**
+	 * H​e​a​d​i​n​g​ ​2
+	 */
+	board_heading_2: string
+	/**
+	 * H​e​a​d​i​n​g​ ​3
+	 */
+	board_heading_3: string
+	/**
+	 * H​e​a​d​i​n​g​ ​4
+	 */
+	board_heading_4: string
+	/**
+	 * P​a​r​a​g​r​a​p​h
+	 */
+	board_paragraph: string
+	/**
+	 * L​i​s​t
+	 */
+	board_list: string
+	/**
+	 * B​u​l​l​e​t​ ​l​i​s​t
+	 */
+	board_bullet_list: string
+	/**
+	 * N​u​m​b​e​r​e​d​ ​l​i​s​t
+	 */
+	board_ordered_list: string
+	/**
+	 * T​a​s​k​ ​l​i​s​t
+	 */
+	board_task_list: string
+	/**
+	 * A​l​i​g​n​ ​l​e​f​t
+	 */
+	board_align_left: string
+	/**
+	 * A​l​i​g​n​ ​c​e​n​t​e​r
+	 */
+	board_align_center: string
+	/**
+	 * A​l​i​g​n​ ​r​i​g​h​t
+	 */
+	board_align_right: string
+	/**
+	 * J​u​s​t​i​f​y
+	 */
+	board_align_justify: string
+	/**
+	 * P​a​s​t​e​ ​a​ ​l​i​n​k
+	 */
+	board_link_url: string
+	/**
+	 * Q​u​o​t​e
+	 */
+	board_blockquote: string
+	/**
+	 * C​o​d​e​ ​b​l​o​c​k
+	 */
+	board_code_block: string
+	/**
+	 * D​i​v​i​d​e​r
+	 */
+	board_horizontal_rule: string
+	/**
+	 * F​i​n​d
+	 */
+	board_find: string
+	/**
+	 * R​e​p​l​a​c​e
+	 */
+	board_replace: string
+	/**
+	 * R​e​p​l​a​c​e​ ​a​l​l
+	 */
+	board_replace_all: string
+	/**
+	 * N​e​x​t​ ​m​a​t​c​h
+	 */
+	board_find_next: string
+	/**
+	 * P​r​e​v​i​o​u​s​ ​m​a​t​c​h
+	 */
+	board_find_prev: string
+	/**
+	 * M​a​t​c​h​ ​c​a​s​e
+	 */
+	board_case_sensitive: string
+	/**
+	 * W​h​o​l​e​ ​w​o​r​d
+	 */
+	board_whole_word: string
+	/**
+	 * R​e​g​e​x
+	 */
+	board_regex: string
+	/**
+	 * U​n​d​o
+	 */
+	board_undo: string
+	/**
+	 * R​e​d​o
+	 */
+	board_redo: string
+	/**
+	 * D​e​l​e​t​e​ ​s​h​a​p​e
+	 */
+	board_delete_shape: string
+	/**
+	 * C​o​p​y​ ​s​h​a​p​e
+	 */
+	board_copy_shape: string
+	/**
+	 * P​a​s​t​e​ ​s​h​a​p​e
+	 */
+	board_paste_shape: string
+	/**
+	 * C​u​t​ ​s​h​a​p​e
+	 */
+	board_cut_shape: string
+	/**
+	 * E​d​i​t​ ​s​h​a​p​e​ ​t​e​x​t
+	 */
+	board_edit_shape_text: string
+	/**
+	 * S​t​r​o​k​e
+	 */
+	board_stroke: string
+	/**
+	 * F​i​l​l
+	 */
+	board_fill: string
+	/**
+	 * N​o​ ​f​i​l​l
+	 */
+	board_fill_transparent: string
+	/**
+	 * R​e​n​a​m​e​ ​d​o​c​u​m​e​n​t
+	 */
+	board_rename_doc: string
+	/**
+	 * R​e​n​a​m​e​ ​c​h​a​t
+	 */
+	board_rename_chat: string
+	/**
+	 * D​e​l​e​t​e​ ​t​h​i​s​ ​d​o​c​u​m​e​n​t​ ​a​n​d​ ​i​t​s​ ​c​o​n​t​e​n​t​s​?
+	 */
+	board_delete_doc_confirm: string
+	/**
+	 * D​e​l​e​t​e​ ​t​h​i​s​ ​c​h​a​t​ ​a​n​d​ ​i​t​s​ ​m​e​s​s​a​g​e​s​?
+	 */
+	board_delete_chat_confirm: string
+	/**
+	 * D​e​l​e​t​e​ ​"​{​n​a​m​e​}​"​ ​f​r​o​m​ ​t​h​i​s​ ​b​o​a​r​d​?
+	 * @param {unknown} name
+	 */
+	board_delete_file_confirm: RequiredParams<'name'>
+	/**
+	 * D​e​l​e​t​e​ ​t​h​e​ ​b​o​a​r​d​ ​"​{​t​i​t​l​e​}​"​?​ ​T​h​i​s​ ​c​a​n​n​o​t​ ​b​e​ ​u​n​d​o​n​e​.
+	 * @param {unknown} title
+	 */
+	board_delete_board_confirm: RequiredParams<'title'>
+	/**
+	 * N​o​ ​c​h​a​t​s​ ​o​n​ ​t​h​i​s​ ​b​o​a​r​d​.
+	 */
+	board_chat_empty: string
 }
 
 export type TranslationFunctions = {
@@ -1064,6 +1483,10 @@ export type TranslationFunctions = {
 	 * Cancel
 	 */
 	cancel: () => LocalizedString
+	/**
+	 * Accept
+	 */
+	accept: () => LocalizedString
 	/**
 	 * Code of conduct
 	 */
@@ -1585,6 +2008,18 @@ export type TranslationFunctions = {
 	 */
 	debug_logs: () => LocalizedString
 	/**
+	 * Enable Lua scripts and hooks
+	 */
+	scripts_enabled: () => LocalizedString
+	/**
+	 * Allow scripts to run shell commands
+	 */
+	script_shell_enabled: () => LocalizedString
+	/**
+	 * Scripts stay sandboxed unless this is on. Shell access can change files and run programs on this computer.
+	 */
+	script_shell_description: () => LocalizedString
+	/**
 	 * Show a Debug page with connection and WebRTC logs. Turn this on before reproducing a problem, then copy the log.
 	 */
 	debug_logs_description: () => LocalizedString
@@ -1800,6 +2235,10 @@ export type TranslationFunctions = {
 	 * Remove
 	 */
 	bonjour_remove: () => LocalizedString
+	/**
+	 * Remove {username} from your contacts?
+	 */
+	bonjour_remove_confirm: (arg: { username: unknown }) => LocalizedString
 	/**
 	 * Lists
 	 */
@@ -2060,6 +2499,402 @@ export type TranslationFunctions = {
 	 * Update failed
 	 */
 	update_failed: () => LocalizedString
+	/**
+	 * Boards
+	 */
+	boards: () => LocalizedString
+	/**
+	 * New board
+	 */
+	board_new: () => LocalizedString
+	/**
+	 * Import board
+	 */
+	board_import: () => LocalizedString
+	/**
+	 * Export board
+	 */
+	board_export: () => LocalizedString
+	/**
+	 * Delete
+	 */
+	board_delete: () => LocalizedString
+	/**
+	 * Canvases
+	 */
+	board_canvases: () => LocalizedString
+	/**
+	 * Docs
+	 */
+	board_docs: () => LocalizedString
+	/**
+	 * Files
+	 */
+	board_files: () => LocalizedString
+	/**
+	 * Chats
+	 */
+	board_chats: () => LocalizedString
+	/**
+	 * History
+	 */
+	board_history: () => LocalizedString
+	/**
+	 * Pick a canvas, doc, file library, or chat.
+	 */
+	board_pick: () => LocalizedString
+	/**
+	 * Resume board
+	 */
+	board_resume: () => LocalizedString
+	/**
+	 * New board for this session
+	 */
+	board_new_session: () => LocalizedString
+	/**
+	 * Open
+	 */
+	board_open: () => LocalizedString
+	/**
+	 * Back to call
+	 */
+	board_back_to_call: () => LocalizedString
+	/**
+	 * Rename board
+	 */
+	board_rename: () => LocalizedString
+	/**
+	 * No boards yet. Create one or import a .kiwiboard.zip file.
+	 */
+	board_empty: () => LocalizedString
+	/**
+	 * Upload file
+	 */
+	board_upload: () => LocalizedString
+	/**
+	 * Image
+	 */
+	board_image: () => LocalizedString
+	/**
+	 * Video
+	 */
+	board_video: () => LocalizedString
+	/**
+	 * Voice
+	 */
+	board_voice: () => LocalizedString
+	/**
+	 * Stop recording
+	 */
+	board_recording: () => LocalizedString
+	/**
+	 * Could not record audio.
+	 */
+	board_voice_failed: () => LocalizedString
+	/**
+	 * Link
+	 */
+	board_link: () => LocalizedString
+	/**
+	 * Unlink
+	 */
+	board_unlink: () => LocalizedString
+	/**
+	 * Link to…
+	 */
+	board_link_to: () => LocalizedString
+	/**
+	 * Linked dots
+	 */
+	board_linked: () => LocalizedString
+	/**
+	 * Created by
+	 */
+	board_created_by: () => LocalizedString
+	/**
+	 * Created at
+	 */
+	board_created_at: () => LocalizedString
+	/**
+	 * Last modified by
+	 */
+	board_modified_by: () => LocalizedString
+	/**
+	 * Last modified at
+	 */
+	board_modified_at: () => LocalizedString
+	/**
+	 * Select a dot to see metadata and links.
+	 */
+	board_select_dot: () => LocalizedString
+	/**
+	 * Checkpoint
+	 */
+	board_checkpoint: () => LocalizedString
+	/**
+	 * Revert
+	 */
+	board_revert: () => LocalizedString
+	/**
+	 * Diff
+	 */
+	board_diff: () => LocalizedString
+	/**
+	 * From
+	 */
+	board_from: () => LocalizedString
+	/**
+	 * Current
+	 */
+	board_current: () => LocalizedString
+	/**
+	 * Link selection
+	 */
+	board_link_selection: () => LocalizedString
+	/**
+	 * Conflicting versions are stored. Pick one from history or replace the file.
+	 */
+	board_conflict: () => LocalizedString
+	/**
+	 * Select
+	 */
+	board_tool_select: () => LocalizedString
+	/**
+	 * Pan
+	 */
+	board_tool_pan: () => LocalizedString
+	/**
+	 * Rectangle
+	 */
+	board_tool_rect: () => LocalizedString
+	/**
+	 * Ellipse
+	 */
+	board_tool_ellipse: () => LocalizedString
+	/**
+	 * Diamond
+	 */
+	board_tool_diamond: () => LocalizedString
+	/**
+	 * Line
+	 */
+	board_tool_line: () => LocalizedString
+	/**
+	 * Arrow
+	 */
+	board_tool_arrow: () => LocalizedString
+	/**
+	 * Freehand
+	 */
+	board_tool_freehand: () => LocalizedString
+	/**
+	 * Text
+	 */
+	board_tool_text: () => LocalizedString
+	/**
+	 * Bold
+	 */
+	board_bold: () => LocalizedString
+	/**
+	 * Italic
+	 */
+	board_italic: () => LocalizedString
+	/**
+	 * Underline
+	 */
+	board_underline: () => LocalizedString
+	/**
+	 * Strikethrough
+	 */
+	board_strike: () => LocalizedString
+	/**
+	 * Inline code
+	 */
+	board_code: () => LocalizedString
+	/**
+	 * Highlight
+	 */
+	board_highlight: () => LocalizedString
+	/**
+	 * Subscript
+	 */
+	board_subscript: () => LocalizedString
+	/**
+	 * Superscript
+	 */
+	board_superscript: () => LocalizedString
+	/**
+	 * Heading
+	 */
+	board_heading: () => LocalizedString
+	/**
+	 * Heading 1
+	 */
+	board_heading_1: () => LocalizedString
+	/**
+	 * Heading 2
+	 */
+	board_heading_2: () => LocalizedString
+	/**
+	 * Heading 3
+	 */
+	board_heading_3: () => LocalizedString
+	/**
+	 * Heading 4
+	 */
+	board_heading_4: () => LocalizedString
+	/**
+	 * Paragraph
+	 */
+	board_paragraph: () => LocalizedString
+	/**
+	 * List
+	 */
+	board_list: () => LocalizedString
+	/**
+	 * Bullet list
+	 */
+	board_bullet_list: () => LocalizedString
+	/**
+	 * Numbered list
+	 */
+	board_ordered_list: () => LocalizedString
+	/**
+	 * Task list
+	 */
+	board_task_list: () => LocalizedString
+	/**
+	 * Align left
+	 */
+	board_align_left: () => LocalizedString
+	/**
+	 * Align center
+	 */
+	board_align_center: () => LocalizedString
+	/**
+	 * Align right
+	 */
+	board_align_right: () => LocalizedString
+	/**
+	 * Justify
+	 */
+	board_align_justify: () => LocalizedString
+	/**
+	 * Paste a link
+	 */
+	board_link_url: () => LocalizedString
+	/**
+	 * Quote
+	 */
+	board_blockquote: () => LocalizedString
+	/**
+	 * Code block
+	 */
+	board_code_block: () => LocalizedString
+	/**
+	 * Divider
+	 */
+	board_horizontal_rule: () => LocalizedString
+	/**
+	 * Find
+	 */
+	board_find: () => LocalizedString
+	/**
+	 * Replace
+	 */
+	board_replace: () => LocalizedString
+	/**
+	 * Replace all
+	 */
+	board_replace_all: () => LocalizedString
+	/**
+	 * Next match
+	 */
+	board_find_next: () => LocalizedString
+	/**
+	 * Previous match
+	 */
+	board_find_prev: () => LocalizedString
+	/**
+	 * Match case
+	 */
+	board_case_sensitive: () => LocalizedString
+	/**
+	 * Whole word
+	 */
+	board_whole_word: () => LocalizedString
+	/**
+	 * Regex
+	 */
+	board_regex: () => LocalizedString
+	/**
+	 * Undo
+	 */
+	board_undo: () => LocalizedString
+	/**
+	 * Redo
+	 */
+	board_redo: () => LocalizedString
+	/**
+	 * Delete shape
+	 */
+	board_delete_shape: () => LocalizedString
+	/**
+	 * Copy shape
+	 */
+	board_copy_shape: () => LocalizedString
+	/**
+	 * Paste shape
+	 */
+	board_paste_shape: () => LocalizedString
+	/**
+	 * Cut shape
+	 */
+	board_cut_shape: () => LocalizedString
+	/**
+	 * Edit shape text
+	 */
+	board_edit_shape_text: () => LocalizedString
+	/**
+	 * Stroke
+	 */
+	board_stroke: () => LocalizedString
+	/**
+	 * Fill
+	 */
+	board_fill: () => LocalizedString
+	/**
+	 * No fill
+	 */
+	board_fill_transparent: () => LocalizedString
+	/**
+	 * Rename document
+	 */
+	board_rename_doc: () => LocalizedString
+	/**
+	 * Rename chat
+	 */
+	board_rename_chat: () => LocalizedString
+	/**
+	 * Delete this document and its contents?
+	 */
+	board_delete_doc_confirm: () => LocalizedString
+	/**
+	 * Delete this chat and its messages?
+	 */
+	board_delete_chat_confirm: () => LocalizedString
+	/**
+	 * Delete "{name}" from this board?
+	 */
+	board_delete_file_confirm: (arg: { name: unknown }) => LocalizedString
+	/**
+	 * Delete the board "{title}"? This cannot be undone.
+	 */
+	board_delete_board_confirm: (arg: { title: unknown }) => LocalizedString
+	/**
+	 * No chats on this board.
+	 */
+	board_chat_empty: () => LocalizedString
 }
 
 export type Formatters = {}

@@ -29,11 +29,27 @@ import { RemoteControlBridge, parseGrant } from './sidecar/remoteControlBridge'
 import { capturedSidecarKeyToLocal, setLocalKeyCapture } from './sidecar/localKeyCapture'
 import { DEFAULT_EMERGENCY_HOTKEY, isEmergencyHotkey } from '../shared/emergencyHotkey'
 import { loadOrCreateIdentity } from './identityStore'
+import {
+  deleteBoard,
+  exportBoardZip,
+  importBoardZip,
+  listBoards,
+  loadBoard,
+  readBlob,
+  readHistorySnapshot,
+  saveBoard,
+  writeBlob,
+  writeHistorySnapshot,
+} from './boards/store'
+import { isBoardDocument, isHistoryIndex } from '../shared/kiwiboard/schema'
+import { isBlobHash, isBoardId } from '../shared/kiwiboard/types'
 import { hasRoutableIpv6 } from './networkFamily'
 import { bonjourClient } from './bonjour/client'
 import { emitSettingsSaved } from './settingsBus'
 import { isClosedStreamError } from './bonjour/trpc'
 import { setHostAwake } from './hostAwake'
+import { kiwiControl } from './control/server'
+import type { KiwiControlResponse } from '../shared/kiwiControl'
 import type { CallKind, PresenceStatus, SignalType } from './bonjour/types'
 
 export const sidecarManager = createAppSidecarManager()
@@ -347,6 +363,67 @@ export const ipcMainHandlersInit = (): void => {
     if (!isBackgroundId(backgroundId)) throw new Error('invalid background id')
     await deleteCameraBackground(backgroundId)
   })
+  ipcMain.handle('boards:list', async () => listBoards())
+  ipcMain.handle('boards:load', async (_, boardId: unknown) => {
+    if (!isBoardId(boardId)) throw new Error('invalid board id')
+    try {
+      return await loadBoard(boardId)
+    } catch {
+      return null
+    }
+  })
+  ipcMain.handle('boards:save', async (_, payload: unknown) => {
+    if (!payload || typeof payload !== 'object') throw new Error('invalid board save')
+    const record = payload as { board?: unknown; yjsUpdate?: unknown; historyIndex?: unknown }
+    if (!isBoardDocument(record.board)) throw new Error('invalid board')
+    const yjsUpdate =
+      record.yjsUpdate instanceof Uint8Array
+        ? record.yjsUpdate
+        : record.yjsUpdate instanceof ArrayBuffer
+          ? new Uint8Array(record.yjsUpdate)
+          : null
+    const historyIndex = isHistoryIndex(record.historyIndex) ? record.historyIndex : undefined
+    await saveBoard({ board: record.board, yjsUpdate, historyIndex })
+  })
+  ipcMain.handle('boards:delete', async (_, boardId: unknown) => {
+    if (!isBoardId(boardId)) throw new Error('invalid board id')
+    await deleteBoard(boardId)
+  })
+  ipcMain.handle('boards:writeBlob', async (_, boardId: unknown, hash: unknown, bytes: unknown) => {
+    if (!isBoardId(boardId) || !isBlobHash(hash)) throw new Error('invalid blob write')
+    const data =
+      bytes instanceof Uint8Array
+        ? bytes
+        : bytes instanceof ArrayBuffer
+          ? new Uint8Array(bytes)
+          : null
+    if (!data) throw new Error('invalid blob bytes')
+    await writeBlob(boardId, hash, data)
+  })
+  ipcMain.handle('boards:readBlob', async (_, boardId: unknown, hash: unknown) => {
+    if (!isBoardId(boardId) || !isBlobHash(hash)) return null
+    return readBlob(boardId, hash)
+  })
+  ipcMain.handle(
+    'boards:writeHistory',
+    async (_, boardId: unknown, snapshotId: unknown, board: unknown) => {
+      if (!isBoardId(boardId) || typeof snapshotId !== 'string' || !isBoardDocument(board)) {
+        throw new Error('invalid history write')
+      }
+      await writeHistorySnapshot(boardId, snapshotId, board)
+    },
+  )
+  ipcMain.handle('boards:readHistory', async (_, boardId: unknown, snapshotId: unknown) => {
+    if (!isBoardId(boardId) || typeof snapshotId !== 'string') return null
+    return readHistorySnapshot(boardId, snapshotId)
+  })
+  ipcMain.handle('boards:export', async (_, boardId: unknown) => {
+    if (!isBoardId(boardId)) throw new Error('invalid board id')
+    return exportBoardZip(boardId)
+  })
+  ipcMain.handle('boards:import', async (_, actorId: unknown) => {
+    return importBoardZip(typeof actorId === 'string' ? actorId : 'local')
+  })
   ipcMain.handle('getAppVersion', (): string => {
     return app.getVersion()
   })
@@ -527,5 +604,16 @@ export const ipcMainHandlersInit = (): void => {
   )
   ipcMain.handle('bonjour:setPresence', async (_, status: PresenceStatus) => {
     bonjourClient.setPresence(status)
+  })
+  ipcMain.on('kiwi:command-result', (_event, result: KiwiControlResponse & { id: number }) => {
+    kiwiControl.resolveRenderer(result.id, result)
+  })
+  ipcMain.handle('hooks:run', async (_, event: unknown, context: unknown) => {
+    if (typeof event !== 'string') throw new Error('invalid hook event')
+    const payload =
+      context && typeof context === 'object' && !Array.isArray(context)
+        ? (context as Record<string, unknown>)
+        : {}
+    return kiwiControl.runHooks(event, payload)
   })
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
+  import { on } from 'svelte/events'
   import type { ScreenShareSource } from './types'
   import { L } from './translations'
 
@@ -50,9 +51,8 @@
     finish(sourceId)
   }
 
-  window.addEventListener('keydown', onKeyDown)
+  onMount(() => on(window, 'keydown', onKeyDown as EventListener))
   onDestroy(() => {
-    window.removeEventListener('keydown', onKeyDown)
     if (resolvePick) finish(null)
   })
 </script>

@@ -54,7 +54,7 @@
   flex: 1;
   min-height: 0;
   background: #0c0c0e;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .session-stage:fullscreen,
