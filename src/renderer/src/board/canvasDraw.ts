@@ -21,6 +21,9 @@ export type MeasureText = (text: string, fontSize: number) => number
 export const SNAP_DISTANCE = 12
 export const HANDLE_RADIUS = 8
 export const MIN_SHAPE_SIZE = 8
+export const TEXT_DEFAULT_WIDTH = 180
+export const TEXT_DEFAULT_HEIGHT = 56
+export const TEXT_CLICK_THRESHOLD = 12
 
 export type BoxHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 export type LinearHandle = 'start' | 'end'
@@ -146,13 +149,35 @@ export const wrapText = (
   return lines
 }
 
+export const textBoxFromDrag = (
+  start: Point,
+  current: Point,
+): { x: number; y: number; w: number; h: number } => {
+  const draggedW = Math.abs(current.x - start.x)
+  const draggedH = Math.abs(current.y - start.y)
+  if (draggedW < TEXT_CLICK_THRESHOLD && draggedH < TEXT_CLICK_THRESHOLD) {
+    return {
+      x: start.x - TEXT_DEFAULT_WIDTH / 2,
+      y: start.y - TEXT_DEFAULT_HEIGHT / 2,
+      w: TEXT_DEFAULT_WIDTH,
+      h: TEXT_DEFAULT_HEIGHT,
+    }
+  }
+  return {
+    x: Math.min(start.x, current.x),
+    y: Math.min(start.y, current.y),
+    w: Math.max(MIN_SHAPE_SIZE, draggedW),
+    h: Math.max(MIN_SHAPE_SIZE, draggedH),
+  }
+}
+
 export const fitLabel = (
   text: string,
   width: number,
   height: number,
   measure: MeasureText,
   minSize = 8,
-  maxSize = 42,
+  maxSize = 96,
 ): { fontSize: number; lines: string[] } => {
   const innerW = Math.max(8, width)
   const innerH = Math.max(8, height)

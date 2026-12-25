@@ -34,7 +34,9 @@ const hasMeta = (value: Record<string, unknown>, boardId: string): boolean =>
   isNumber(value.createdAt) &&
   isString(value.lastModifiedBy) &&
   isNumber(value.lastModifiedAt) &&
-  isStringArray(value.linkedTo)
+  isStringArray(value.linkedTo) &&
+  (value.title === undefined || isString(value.title)) &&
+  (value.description === undefined || isString(value.description))
 
 export const isBoardDot = (value: unknown, boardId: string): value is BoardDot => {
   if (!isRecord(value) || !hasMeta(value, boardId)) return false
@@ -102,7 +104,8 @@ export const isBoardDot = (value: unknown, boardId: string): value is BoardDot =
         (value.blobHash === undefined || isBlobHash(value.blobHash)) &&
         (value.mimeType === undefined || isString(value.mimeType)) &&
         (value.durationMs === undefined || isNumber(value.durationMs)) &&
-        (value.name === undefined || isString(value.name))
+        (value.name === undefined || isString(value.name)) &&
+        (value.size === undefined || isNumber(value.size))
       )
     default:
       return false

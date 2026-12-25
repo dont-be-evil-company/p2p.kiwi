@@ -203,7 +203,7 @@
   }
 </script>
 
-<div class="board-doc">
+<div class="board-doc" data-dot-id={docId}>
   <div class="board-doc-chrome">
     <div class="min-w-40 max-w-xs flex-1">
       <BoardNameField compact value={current?.title ?? ''} label={L.board_rename_doc()} onCommit={rename} />

@@ -3,8 +3,11 @@
   import { L } from '../translations'
   import { boardState } from './boardState.svelte'
   import { linkedIds } from '../../../shared/kiwiboard/links'
-  import type { BoardDot, MessageDot, ShapeDot } from '../../../shared/kiwiboard/types'
-  import { bytesToBlobUrl } from './blobUrl'
+  import type { BoardDot, FileDot, MessageDot, ShapeDot } from '../../../shared/kiwiboard/types'
+  import { labelForDot } from './boardLabels'
+  import { fileSize, messageSize } from './boardMedia'
+  import BoardLinkPicker from './BoardLinkPicker.svelte'
+  import BoardMediaActions from './BoardMediaActions.svelte'
 
   const dot = $derived(boardState.selectedDot)
   const links = $derived(
@@ -15,33 +18,50 @@
       : [],
   )
 
-  let linkTarget = $state('')
+  let pickerOpen = $state(false)
+  let pickerSourceId = $state('')
+  let metaDotId = $state('')
+  let metaTitle = $state('')
+  let metaDescription = $state('')
 
-  const labelFor = (item: BoardDot): string => {
-    if (item.kind === 'canvas' || item.kind === 'doc' || item.kind === 'chat') return item.title
-    if (item.kind === 'file') return item.title || item.name
-    if (item.kind === 'message') return item.text || item.messageType
-    if (item.kind === 'shape') return item.shape
-    if (item.kind === 'block' || item.kind === 'span') return item.text || item.kind
-    return 'dot'
+  $effect(() => {
+    if (!dot) {
+      metaDotId = ''
+      return
+    }
+    if (dot.id === metaDotId) return
+    metaDotId = dot.id
+    metaTitle = dot.title ?? ''
+    metaDescription = dot.description ?? ''
+  })
+
+  const requiredTitle = (item: BoardDot): boolean =>
+    item.kind === 'canvas' || item.kind === 'doc' || item.kind === 'chat'
+
+  const saveMeta = (): void => {
+    if (!dot || !boardState.engine) return
+    const title = metaTitle.trim()
+    const description = metaDescription.trim()
+    if (requiredTitle(dot) && !title) {
+      metaTitle = dot.title ?? ''
+      return
+    }
+    boardState.engine.updateDot(dot.id, { title, description })
+    metaTitle = title
+    metaDescription = description
   }
 
   const jump = (id: string): void => {
     boardState.selectedDotId = id
     const target = boardState.board?.dots[id]
     if (!target) return
+    boardState.showWork()
     if (target.kind === 'shape') boardState.selectedId = target.canvasId
     else if (target.kind === 'block' || target.kind === 'span') boardState.selectedId = target.docId
     else if (target.kind === 'message') boardState.selectedId = target.chatId
     else if (target.kind === 'file') boardState.selectedId = 'files'
     else boardState.selectedId = target.id
-  }
-
-  const playUrl = (message: MessageDot): string | null => {
-    if (!message.blobHash) return null
-    const bytes = boardState.engine?.blobs.get(message.blobHash)
-    if (!bytes) return null
-    return bytesToBlobUrl(bytes, message.mimeType || 'audio/webm')
+    boardState.flashDot(id)
   }
 
   const shape = $derived(dot?.kind === 'shape' ? (dot as ShapeDot) : null)
@@ -78,7 +98,34 @@
   {#if dot}
     <div class="mb-4 flex items-center gap-2">
       <span class="badge badge-primary badge-outline">{dot.kind}</span>
-      <h3 class="truncate font-semibold">{labelFor(dot)}</h3>
+      <h3 class="truncate font-semibold">{labelForDot(dot)}</h3>
+    </div>
+    <div class="mb-4 flex flex-col gap-2">
+      <label class="flex flex-col gap-1 text-sm">
+        <span class="opacity-70">{L.board_meta_title()}</span>
+        <input
+          class="input input-sm w-full"
+          bind:value={metaTitle}
+          maxlength="80"
+          onblur={saveMeta}
+          onkeydown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              saveMeta()
+            }
+          }}
+        />
+      </label>
+      <label class="flex flex-col gap-1 text-sm">
+        <span class="opacity-70">{L.board_meta_description()}</span>
+        <textarea
+          class="textarea textarea-sm w-full"
+          bind:value={metaDescription}
+          rows="2"
+          maxlength="240"
+          onblur={saveMeta}
+        ></textarea>
+      </label>
     </div>
     <dl class="mb-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
       <dt class="opacity-60">{L.board_created_by()}</dt>
@@ -90,6 +137,25 @@
       <dt class="opacity-60">{L.board_modified_at()}</dt>
       <dd>{new Date(dot.lastModifiedAt).toLocaleString()}</dd>
     </dl>
+    {#if dot.kind === 'file'}
+      <div class="mb-4">
+        <BoardMediaActions
+          hash={(dot as FileDot).blobHash}
+          mimeType={(dot as FileDot).mimeType}
+          name={(dot as FileDot).name}
+          size={fileSize(dot as FileDot)}
+        />
+      </div>
+    {:else if dot.kind === 'message' && (dot as MessageDot).blobHash}
+      <div class="mb-4">
+        <BoardMediaActions
+          hash={(dot as MessageDot).blobHash}
+          mimeType={(dot as MessageDot).mimeType}
+          name={(dot as MessageDot).name || (dot as MessageDot).messageType}
+          size={messageSize(dot as MessageDot)}
+        />
+      </div>
+    {/if}
     {#if shape}
       <div class="mb-4 flex flex-col gap-2">
         <div class="flex items-center gap-2">
@@ -134,7 +200,7 @@
         <li class="rounded-box bg-base-200 p-2">
           <div class="flex items-center gap-2">
             <button type="button" class="btn btn-ghost btn-xs flex-1 justify-start" onclick={() => jump(linked.id)}>
-              {linked.kind} · {labelFor(linked)}
+              {linked.kind} · {labelForDot(linked)}
             </button>
             <button
               type="button"
@@ -144,37 +210,45 @@
               {L.board_unlink()}
             </button>
           </div>
-          {#if linked.kind === 'message' && (linked.messageType === 'voice' || linked.messageType === 'video') && playUrl(linked)}
-            {#if linked.messageType === 'voice'}
-              <audio class="mt-2 w-full" controls src={playUrl(linked)}></audio>
-            {:else}
-              <video class="mt-2" controls src={playUrl(linked)}><track kind="captions" /></video>
-            {/if}
+          {#if linked.kind === 'file'}
+            <div class="mt-2">
+              <BoardMediaActions
+                hash={linked.blobHash}
+                mimeType={linked.mimeType}
+                name={linked.name}
+                size={fileSize(linked)}
+              />
+            </div>
+          {:else if linked.kind === 'message' && linked.blobHash}
+            <div class="mt-2">
+              <BoardMediaActions
+                hash={linked.blobHash}
+                mimeType={linked.mimeType}
+                name={linked.name || linked.messageType}
+                size={messageSize(linked)}
+              />
+            </div>
           {/if}
         </li>
       {/each}
     </ul>
-    <form
-      class="flex flex-col gap-2"
-      onsubmit={(evt) => {
-        evt.preventDefault()
-        if (linkTarget) boardState.engine?.linkDots(dot.id, linkTarget)
-        linkTarget = ''
+    <button
+      type="button"
+      class="btn btn-primary btn-sm"
+      onclick={() => {
+        pickerSourceId = dot.id
+        pickerOpen = true
       }}
     >
-      <select class="select select-bordered w-full" bind:value={linkTarget}>
-        <option value="">{L.board_link_to()}</option>
-        {#each Object.values(boardState.board?.dots ?? {}) as candidate (candidate.id)}
-          {#if candidate.id !== dot.id}
-            <option value={candidate.id}>{candidate.kind} · {labelFor(candidate)}</option>
-          {/if}
-        {/each}
-      </select>
-      <button type="submit" class="btn btn-primary btn-sm" disabled={!linkTarget}>
-        <i class="fa-solid fa-link"></i>
-        {L.board_link()}
-      </button>
-    </form>
+      <i class="fa-solid fa-link"></i>
+      {L.board_link_to()}
+    </button>
+    <BoardLinkPicker
+      open={pickerOpen}
+      sourceId={pickerSourceId}
+      onClose={() => (pickerOpen = false)}
+      onPick={(id) => boardState.engine?.linkDots(pickerSourceId, id)}
+    />
   {:else}
     <div class="flex h-full flex-col items-center justify-center text-center opacity-70">
       <i class="fa-solid fa-circle-info mb-3 text-2xl"></i>

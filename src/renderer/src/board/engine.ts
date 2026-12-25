@@ -204,6 +204,8 @@ export class BoardEngine {
     }
     next.lastModifiedBy = this.actor.id
     next.lastModifiedAt = nowMs()
+    if (patch.title === '' || patch.title === null) delete next.title
+    if (patch.description === '' || patch.description === null) delete next.description
     board.dots[id] = next as BoardDot
     this.commit(board, origin)
     return board.dots[id]
@@ -586,6 +588,7 @@ export class BoardEngine {
       mimeType: opts.mimeType,
       durationMs: opts.durationMs,
       name: opts.name ?? this.actor.name,
+      size: opts.bytes?.byteLength,
     })
   }
 

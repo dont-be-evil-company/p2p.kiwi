@@ -42,6 +42,8 @@ export type DotMeta = {
   lastModifiedBy: string
   lastModifiedAt: number
   linkedTo: string[]
+  title?: string
+  description?: string
 }
 
 export type CanvasDot = DotMeta & {
@@ -117,6 +119,7 @@ export type MessageDot = DotMeta & {
   mimeType?: string
   durationMs?: number
   name?: string
+  size?: number
 }
 
 export type BoardDot =

@@ -3,8 +3,9 @@
   import { boardState } from './boardState.svelte'
   import type { FileDot } from '../../../shared/kiwiboard/types'
   import { isLinked } from '../../../shared/kiwiboard/links'
-  import { bytesToBlobUrl } from './blobUrl'
+  import { blobUrlFor, fileSize } from './boardMedia'
   import { confirmAction } from '../confirmAction.svelte'
+  import BoardMediaActions from './BoardMediaActions.svelte'
 
   const files = $derived(
     boardState.board
@@ -25,12 +26,6 @@
     })
     boardState.selectedDotId = added.id
     input.value = ''
-  }
-
-  const previewUrl = (file: FileDot): string | null => {
-    const bytes = boardState.engine?.blobs.get(file.blobHash)
-    if (!bytes) return null
-    return bytesToBlobUrl(bytes, file.mimeType)
   }
 
   const iconFor = (file: FileDot): string => {
@@ -75,8 +70,9 @@
   {:else}
     <div class="grid gap-3 md:grid-cols-2">
       {#each files as file (file.id)}
-        {@const url = previewUrl(file)}
+        {@const url = blobUrlFor(file.blobHash, file.mimeType)}
         <article
+          data-dot-id={file.id}
           class="card bg-base-100 shadow-sm {boardState.board && isLinked(boardState.board, file.id)
             ? 'outline outline-warning'
             : ''}"
@@ -113,6 +109,12 @@
             {:else if file.mimeType.startsWith('video/') && url}
               <video controls src={url}><track kind="captions" /></video>
             {/if}
+            <BoardMediaActions
+              hash={file.blobHash}
+              mimeType={file.mimeType}
+              name={file.name}
+              size={fileSize(file)}
+            />
             {#if file.conflictHashes?.length}
               <div class="alert alert-warning text-sm">
                 <i class="fa-solid fa-triangle-exclamation"></i>

@@ -1,22 +1,248 @@
-MIT License
+Don't Be Evil Community License
+Version 1.0
 
-Copyright (c) 2026+ The Don't Be Evil Company
-Copyright (c) 2024-2025 mistweaverco
+1. Scope and definitions
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This License applies to the software, source code, object code, documentation
+and other copyrightable material expressly made available under it (the
+"Software"). The "Licensor" is each person or legal entity identified as a
+rights holder granting rights under this License in the accompanying copyright
+or licensing notices. "You" means the individual or legal entity exercising
+rights under this License.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The "Upstream Project" is the official project repository and other official
+contribution channels designated by the Licensor. A "Modification" is a change
+to the Software or a work based on its protected expression. An "Organization"
+is a single legal entity; separate affiliates are not automatically included.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+This License grants permission only to the extent that the Licensor holds or
+is authorized to grant the relevant rights. It does not replace separate
+licenses applicable to third-party material, or restrict rights independently
+granted under an earlier or separate license.
+
+2. Permission to use
+
+Subject to the conditions of this License, the Licensor grants You a
+worldwide, royalty-free, non-exclusive, non-transferable and non-sublicensable
+license, for the duration of the applicable rights, to:
+
+(a) obtain, download, install, execute and use the Software for personal,
+    educational, research, professional and internal commercial purposes;
+
+(b) inspect, study, test, audit, reproduce, compile and modify the Software
+    for those purposes, including to make private builds, backups and internal
+    deployments;
+
+(c) make copies and Modifications available within Your Organization to its
+    employees and individual contractors acting solely on its behalf, under
+    its control and subject to equivalent restrictions, for the Organization's
+    permitted use; and
+
+(d) exercise the collaboration and interoperability permissions in Sections 3
+    and 4.
+
+You may use the Software to develop, test, build, operate or support Your own
+products and services, including commercial products and services, provided
+that You do not incorporate, redistribute or offer the Software itself in a
+manner prohibited by Section 5. Your independently created data and output
+remain Yours to the extent that You otherwise hold rights in them. Output
+containing protected portions of the Software remains subject to their
+applicable license.
+
+Ordinary use of the Software's intended communication, collaboration or
+sharing features with other users is permitted, including with persons outside
+Your Organization. This does not authorize offering the Software itself as a
+hosted product or service to third parties.
+
+3. Community development and contributions
+
+You may create and maintain development forks, branches and patches for
+inspection, testing, security review, collaboration and contribution to the
+Upstream Project. You may publish source-only development forks on the
+platform hosting the Upstream Project, and exchange source changes with
+project collaborators through the project's designated contribution channels,
+for these purposes.
+
+Development forks must retain applicable copyright and licensing notices,
+clearly identify the Upstream Project, and not misrepresent themselves as
+official releases. You may not use this permission to operate an independent
+distribution channel, publish installable releases for general use, maintain
+an independently distributed product, or evade Section 5.
+
+You may submit bug reports, documentation, patches, pull requests and other
+contributions to the Upstream Project. By intentionally submitting a
+contribution for inclusion, You grant the Licensor a non-exclusive, worldwide,
+royalty-free license to reproduce, display, test and adapt the contribution
+for review and to make it available through the Upstream Project under this
+License. You represent that You have the necessary rights to grant this
+permission. Do not submit material whose licensing terms conflict with the
+proposed use; identify any separately licensed material.
+
+The Licensor may require affirmative acceptance of a separate Contributor
+License Agreement before merging a contribution. Such an agreement may grant
+additional rights. Submission alone does not transfer copyright or grant the
+Licensor an unrestricted right to relicense the contribution. No contribution
+is required as a condition of private use, and no contribution is guaranteed
+acceptance.
+
+You may publish independent reviews and security findings and reproduce
+limited excerpts reasonably necessary to explain them, with attribution where
+reasonably practicable. This does not authorize distributing the Software or a
+substantial part of it as a substitute for the official source or releases.
+
+Where the Licensor has made the Software available on a hosting platform under
+terms granting users rights to view, fork or otherwise use content within that
+platform, this License does not restrict those independently granted rights.
+
+4. Interoperability and extensions
+
+You may create and distribute independently developed software that interacts
+with the Software through its public or documented APIs, network protocols,
+command-line interfaces, file formats, or designated extension and plugin
+interfaces. You may use the Software alongside Your own software, including in
+an internal workflow or commercial development process.
+
+This permission does not allow copying protected implementation code into
+another product, embedding the Software as a component of another product, or
+distributing the Software together with that product. Independently licensed
+SDKs, interface definitions, client libraries and examples remain governed by
+their own applicable terms. This License does not claim ownership of
+independently developed software merely because it interoperates with the
+Software.
+
+5. Restrictions
+
+Except as expressly permitted by this License, a separate written
+authorization from the relevant rights holder, or applicable law, You may not:
+
+(a) distribute, publish, mirror, make available or otherwise supply the
+    Software or Modifications to third parties, in source or compiled form,
+    whether or not for payment;
+
+(b) sell, resell, rent, lease, sublicense, or charge for access to copies of
+    the Software or Modifications;
+
+(c) copy protected portions of the Software into, merge them with, embed them
+    in, or link the Software as an implementation component of another
+    software product, including for internal use, except where expressly
+    permitted by Section 4;
+
+(d) offer the Software or Modifications to third parties as a hosted or
+    managed service, including software-as-a-service, where access to the
+    Software's functionality is itself a material part of the offering,
+    whether or not for payment;
+
+(e) rebrand, white-label or distribute the Software or Modifications as Your
+    own product, or distribute a derivative product containing protected
+    portions of the Software; or
+
+(f) remove or obscure copyright, attribution, licensing or trademark notices,
+    or falsely claim authorship, endorsement or official status.
+
+These restrictions apply only to acts within the scope of rights controlled by
+the Licensor and do not prohibit independent implementations, general
+knowledge, unprotected ideas, or competition that does not exercise those
+rights. Charging for independent consulting, training or other services is
+permitted when it does not involve a prohibited act.
+
+6. Authorized distribution and additional permissions
+
+The Licensor may separately authorize package repositories, app stores,
+registries, maintainers, service providers or other distributors to distribute
+specified versions of the Software. Such authorization must be express and may
+be published in the Upstream Project or provided directly in writing. The
+permission is limited to its stated scope and does not otherwise grant rights
+to modify, rebrand, sell or redistribute the Software.
+
+You may obtain official or expressly authorized distributions. You may also
+link to official download locations without reproducing the Software. The
+Licensor may grant additional rights under separate agreements or licenses. No
+additional permission is implied by the availability of the source code or a
+build artifact.
+
+7. Notices, ownership and trademarks
+
+You must preserve all applicable copyright, attribution and licensing notices
+in copies and Modifications. Where You make a development fork publicly
+available under Section 3, include a copy of this License and identify
+material changes or otherwise make their provenance clear.
+
+Ownership of the Software remains with its respective rights holders. You
+retain any rights You hold in Your original contributions and Modifications,
+subject to the applicable rights in underlying material and the permissions
+You grant.
+
+No trademark license is granted, except that You may use project names as
+reasonably necessary for truthful identification, attribution, compatibility
+statements and contribution activity, without suggesting endorsement or
+official status. No patent rights are granted except to the extent necessarily
+implied by the express permissions of this License or required by law.
+
+8. Duration and termination
+
+The permissions granted for a particular version of the Software continue for
+the duration of the applicable rights, subject to compliance with this
+License. The Licensor may change the licensing of future versions but may not
+unilaterally change the terms granted for a version already received under
+this License.
+
+If You materially breach this License, the Licensor may terminate Your rights
+under it by notice if You fail to cure the breach within 30 days after
+receiving notice. For a deliberate material breach that cannot be cured, or a
+repeated material breach after prior notice, the Licensor may terminate those
+rights immediately by notice, to the extent permitted by law.
+
+On effective termination, You must cease exercising the terminated rights and
+cease use of and remove copies of the Software and Modifications covered by
+those rights, except to the extent retention or continued use is permitted by
+law or an independent license. Termination does not extinguish rights
+independently held by compliant third parties. Accrued claims, ownership,
+applicable restrictions and Sections 9 and 10 survive to the extent relevant
+and lawful.
+
+9. Warranty and liability
+
+To the extent permitted by applicable law, the Software is provided as is,
+without any promise of fitness for a particular purpose, uninterrupted
+operation, accuracy, security, maintenance or support. No warranty or
+guarantee is assumed beyond any expressly agreed undertaking or mandatory
+statutory obligation.
+
+Nothing in this License excludes or limits liability for intentional
+misconduct, gross negligence, injury to life, body or health, fraud, an
+expressly assumed guarantee, mandatory product liability, or any other
+liability that cannot lawfully be excluded or limited.
+
+Where applicable law permits, liability for slight negligence is excluded
+except for breach of an essential contractual obligation. In the latter case,
+liability is limited to the loss typically foreseeable when the agreement was
+concluded. Any statutory rules specifically applicable to gratuitous provision
+of software remain unaffected.
+
+10. Applicable law and mandatory rights
+
+This License is governed by the laws of the Federal Republic of Germany,
+subject to any mandatory protections of the law that would otherwise apply to
+You, including mandatory consumer protections and rules governing
+jurisdiction.
+
+Nothing in this License restricts rights that cannot lawfully be waived or
+limited, including applicable rights concerning backup copies, observation,
+study and testing, interoperability, statutory exceptions and exhaustion of
+distribution rights. In particular, mandatory provisions of Sections 69d, 69e
+and 69g of the German Copyright Act remain unaffected where applicable.
+
+If a provision is invalid or unenforceable, the remaining provisions continue
+to apply to the extent permitted by law. Applicable statutory rules govern the
+invalid or unenforceable provision.
+
+11. License version
+
+This is Version 1.0 of the Don't Be Evil Community License. No automatic
+conversion to another license, or automatic application of any later version,
+is granted. All rights not expressly granted or independently available under
+applicable law or another license are reserved.
+
+You may reproduce this License text verbatim for the purpose of applying it to
+software or communicating its terms. This permission does not grant rights to
+the Software beyond those stated above.
