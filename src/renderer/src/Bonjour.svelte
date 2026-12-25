@@ -19,6 +19,7 @@
   import { inviteTokenInput, normalizeInviteToken } from './session/inviteToken'
   import { syncScopedNotifications } from './osNotify'
   import { confirmAction } from './confirmAction.svelte'
+  import { boardState } from './board/boardState.svelte'
 
   const CONTACTS_POLL_MS = 30_000
 
@@ -365,7 +366,10 @@
     try {
       signalingFailed = false
       if (!room.isLive && !sessionStarted) {
-        const setup = await room.Setup(null, { captureDisplay: false })
+        const setup = await room.Setup(null, {
+          captureDisplay: false,
+          resumeBoardId: boardState.resumeBoardId,
+        })
         if (setup !== 'ok') {
           toast.show('error', L.connection_failed())
           await window.KiwiApi.bonjour.hangup(event.callId).catch(() => undefined)
@@ -429,6 +433,7 @@
   }
 
   onMount(() => {
+    void boardState.refreshList()
     bonjourIncoming.accept = (): void => {
       void onAcceptCall()
     }
@@ -697,7 +702,10 @@
       }
       signalingFailed = false
       if (kind === 'start' && !room.isLive && !sessionStarted) {
-        const setup = await room.Setup(null, { captureDisplay: false })
+        const setup = await room.Setup(null, {
+          captureDisplay: false,
+          resumeBoardId: boardState.resumeBoardId,
+        })
         if (setup !== 'ok') {
           toast.show('error', L.connection_failed())
           return
@@ -886,6 +894,18 @@
 {/snippet}
 
 <h1 class="text-3xl font-bold mb-4">{L.bonjour()}</h1>
+
+{#if !sessionStarted && !room.isLive}
+  <fieldset class="fieldset mb-4 max-w-xl">
+    <legend class="fieldset-legend">{L.board_resume()}</legend>
+    <select class="select select-bordered w-full" bind:value={boardState.resumeBoardId}>
+      <option value={null}>{L.board_new_session()}</option>
+      {#each boardState.boards as board (board.boardId)}
+        <option value={board.boardId}>{board.title}</option>
+      {/each}
+    </select>
+  </fieldset>
+{/if}
 
 {#if sessionStarted && !room.isLive && !room.sessionEndedReason}
   <div class="flex flex-wrap gap-2 mb-4">

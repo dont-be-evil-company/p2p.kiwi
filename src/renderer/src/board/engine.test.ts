@@ -383,6 +383,14 @@ describe('BoardEngine', () => {
       messageType: 'text',
       text: 'hello',
     })
+    const media = await engine.sendMessage({
+      chatId: chat.id,
+      messageType: 'image',
+      bytes: new TextEncoder().encode('png-bytes'),
+      mimeType: 'image/png',
+      name: 'shot.png',
+    })
+    expect(media.kind === 'message' ? media.size : undefined).toBe(9)
     const file = await engine.addFile({
       name: 'note.txt',
       mimeType: 'text/plain',
@@ -395,7 +403,54 @@ describe('BoardEngine', () => {
     expect(engine.board.dots[doc.id]).toBeUndefined()
     expect(engine.board.dots[chat.id]).toBeUndefined()
     expect(engine.board.dots[message.id]).toBeUndefined()
+    expect(engine.board.dots[media.id]).toBeUndefined()
     expect(Object.values(engine.board.dots).some((dot) => dot.kind === 'block')).toBe(false)
+    engine.destroy()
+  })
+
+  it('keeps optional title and description through block sync', () => {
+    const engine = new BoardEngine(actor)
+    const doc = engine.createDoc('Notes')
+    const block = Object.values(engine.board.dots).find(
+      (dot) => dot.kind === 'block' && dot.docId === doc.id && dot.blockType === 'paragraph',
+    )!
+    const heading = Object.values(engine.board.dots).find(
+      (dot) => dot.kind === 'block' && dot.docId === doc.id && dot.blockType === 'heading',
+    )!
+    engine.updateDot(block.id, { title: 'Agenda', description: 'First items' })
+    engine.applyDocOp({
+      docId: doc.id,
+      content: {
+        type: 'doc',
+        content: [
+          {
+            type: 'heading',
+            attrs: { level: 1, id: heading.id },
+            content: [{ type: 'text', text: 'Notes' }],
+          },
+          {
+            type: 'paragraph',
+            attrs: { id: block.id },
+            content: [{ type: 'text', text: 'Updated paragraph' }],
+          },
+        ],
+      },
+    })
+    expect(engine.board.dots[block.id]).toMatchObject({
+      title: 'Agenda',
+      description: 'First items',
+      text: 'Updated paragraph',
+    })
+    const shapeCanvas = Object.values(engine.board.dots).find((dot) => dot.kind === 'canvas')!
+    const shape = engine.applyCanvasOp({
+      type: 'upsert-shape',
+      canvasId: shapeCanvas.id,
+      shape: { shape: 'text', x: 10, y: 10, w: 180, h: 56, text: 'Hello' },
+    })!
+    engine.updateDot(shape.id, { title: 'Caption', description: 'Canvas note' })
+    engine.updateDot(shape.id, { description: '' })
+    expect(engine.board.dots[shape.id]).toMatchObject({ title: 'Caption', text: 'Hello' })
+    expect(engine.board.dots[shape.id]?.description).toBeUndefined()
     engine.destroy()
   })
 })

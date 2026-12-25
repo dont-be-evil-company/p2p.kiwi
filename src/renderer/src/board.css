@@ -376,6 +376,49 @@
   background: #000;
 }
 
+@keyframes board-dot-flash {
+  0%,
+  100% {
+    outline-color: transparent;
+    box-shadow: none;
+  }
+  25%,
+  70% {
+    outline-color: var(--color-warning);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-warning) 70%, transparent);
+  }
+}
+
+.board-dot-flash,
+[data-flash='1'] {
+  outline: 2px solid var(--color-warning);
+  outline-offset: 3px;
+  animation: board-dot-flash 0.8s ease;
+}
+
+.board-media-preview img,
+.board-media-preview video {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(70vh, 640px);
+  object-fit: contain;
+  margin-inline: auto;
+}
+
+.board-media-preview video {
+  background: #000;
+}
+
+.board-media-preview iframe {
+  width: 100%;
+  height: min(70vh, 640px);
+  border: 0;
+  border-radius: 0.5rem;
+  background: #000;
+}
+
 .session-board {
   position: absolute;
   inset: 0;

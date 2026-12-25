@@ -21,6 +21,9 @@ class BoardState {
   actor: Actor = { id: 'local', name: 'You' }
   sessionBoardId = $state<string | null>(null)
   resumeBoardId = $state<string | null>(null)
+  flashDotId = $state<string | null>(null)
+  flashNonce = $state(0)
+  workNonce = $state(0)
   private saveTimer: ReturnType<typeof setTimeout> | null = null
   private hookTimer: ReturnType<typeof setTimeout> | null = null
   private unsub: (() => void) | null = null
@@ -32,6 +35,19 @@ class BoardState {
 
   async refreshList(): Promise<void> {
     this.boards = await listLocalBoards()
+  }
+
+  flashDot(id: string): void {
+    this.flashDotId = id
+    this.flashNonce += 1
+  }
+
+  clearFlash(): void {
+    this.flashDotId = null
+  }
+
+  showWork(): void {
+    this.workNonce += 1
   }
 
   async setActor(actor: Actor): Promise<void> {

@@ -3,8 +3,9 @@
   import { boardState } from './boardState.svelte'
   import type { ChatDot, MessageDot } from '../../../shared/kiwiboard/types'
   import { isLinked } from '../../../shared/kiwiboard/links'
-  import { bytesToBlobUrl } from './blobUrl'
+  import { blobUrlFor, messageSize } from './boardMedia'
   import BoardNameField from './BoardNameField.svelte'
+  import BoardMediaActions from './BoardMediaActions.svelte'
   import { confirmAction } from '../confirmAction.svelte'
   import { toast } from '../toastState.svelte'
   import { sessionRoom } from '../session/sessionStore.svelte'
@@ -111,12 +112,8 @@
     }
   }
 
-  const urlFor = (message: MessageDot): string | null => {
-    if (!message.blobHash) return null
-    const bytes = boardState.engine?.blobs.get(message.blobHash)
-    if (!bytes) return null
-    return bytesToBlobUrl(bytes, message.mimeType || 'application/octet-stream')
-  }
+  const urlFor = (message: MessageDot): string | null =>
+    blobUrlFor(message.blobHash, message.mimeType || 'application/octet-stream')
 
   const chat = $derived(
     boardState.board?.dots[chatId] && boardState.board.dots[chatId].kind === 'chat'
@@ -140,7 +137,7 @@
   }
 </script>
 
-<div class="board-chat">
+<div class="board-chat" data-dot-id={chatId}>
   <div class="flex items-center gap-2 border-b border-base-300 bg-base-100 p-2">
     <div class="min-w-0 flex-1">
       <BoardNameField compact value={chat?.title ?? ''} label={L.board_rename_chat()} onCommit={rename} />
@@ -152,6 +149,7 @@
   <div class="board-chat-thread flex flex-1 flex-col gap-3 overflow-auto p-4">
     {#each messages as message (message.id)}
       <article
+        data-dot-id={message.id}
         class="chat {message.createdBy === boardState.actor.id ? 'chat-end' : 'chat-start'}"
       >
         <div class="chat-header mb-1 text-xs opacity-70">
@@ -170,13 +168,24 @@
           {#if message.messageType === 'text'}
             <p>{message.text}</p>
           {:else if message.messageType === 'image' && urlFor(message)}
-            <img src={urlFor(message)} alt="" />
+            <img src={urlFor(message)} alt={message.name || ''} />
           {:else if (message.messageType === 'voice' || message.messageType === 'video') && urlFor(message)}
             {#if message.messageType === 'voice'}
               <audio controls src={urlFor(message)}></audio>
             {:else}
               <video controls src={urlFor(message)}><track kind="captions" /></video>
             {/if}
+          {/if}
+          {#if message.blobHash}
+            {#if message.name}
+              <p class="mt-1 text-xs opacity-80">{message.name}</p>
+            {/if}
+            <BoardMediaActions
+              hash={message.blobHash}
+              mimeType={message.mimeType}
+              name={message.name || message.messageType}
+              size={messageSize(message)}
+            />
           {/if}
         </div>
       </article>

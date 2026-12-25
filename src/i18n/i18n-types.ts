@@ -1464,6 +1464,122 @@ type RootTranslation = {
 	 * N​o​ ​c​h​a​t​s​ ​o​n​ ​t​h​i​s​ ​b​o​a​r​d​.
 	 */
 	board_chat_empty: string
+	/**
+	 * D​o​w​n​l​o​a​d
+	 */
+	board_download: string
+	/**
+	 * P​r​e​v​i​e​w
+	 */
+	board_preview: string
+	/**
+	 * P​r​e​v​i​e​w​ ​i​s​ ​n​o​t​ ​a​v​a​i​l​a​b​l​e​ ​f​o​r​ ​t​h​i​s​ ​f​i​l​e​.
+	 */
+	board_preview_unavailable: string
+	/**
+	 * C​h​o​o​s​e​ ​a​ ​l​i​n​k​ ​t​a​r​g​e​t
+	 */
+	board_link_picker: string
+	/**
+	 * S​e​a​r​c​h
+	 */
+	board_link_search: string
+	/**
+	 * B​a​c​k
+	 */
+	board_link_back: string
+	/**
+	 * N​o​t​h​i​n​g​ ​t​o​ ​l​i​n​k​ ​i​n​ ​t​h​i​s​ ​s​e​c​t​i​o​n​.
+	 */
+	board_link_empty: string
+	/**
+	 * L​i​n​k​ ​t​h​i​s
+	 */
+	board_link_here: string
+	/**
+	 * T​i​t​l​e
+	 */
+	board_meta_title: string
+	/**
+	 * D​e​s​c​r​i​p​t​i​o​n
+	 */
+	board_meta_description: string
+	/**
+	 * c​a​n​v​a​s
+	 */
+	board_type_canvas: string
+	/**
+	 * d​o​c​u​m​e​n​t
+	 */
+	board_type_doc: string
+	/**
+	 * c​h​a​t
+	 */
+	board_type_chat: string
+	/**
+	 * f​i​l​e
+	 */
+	board_type_file: string
+	/**
+	 * s​p​a​n
+	 */
+	board_type_span: string
+	/**
+	 * p​a​r​a​g​r​a​p​h
+	 */
+	board_type_paragraph: string
+	/**
+	 * h​e​a​d​i​n​g
+	 */
+	board_type_heading: string
+	/**
+	 * l​i​s​t
+	 */
+	board_type_list: string
+	/**
+	 * r​e​c​t​a​n​g​l​e
+	 */
+	board_type_rect: string
+	/**
+	 * e​l​l​i​p​s​e
+	 */
+	board_type_ellipse: string
+	/**
+	 * d​i​a​m​o​n​d
+	 */
+	board_type_diamond: string
+	/**
+	 * l​i​n​e
+	 */
+	board_type_line: string
+	/**
+	 * a​r​r​o​w
+	 */
+	board_type_arrow: string
+	/**
+	 * f​r​e​e​h​a​n​d
+	 */
+	board_type_freehand: string
+	/**
+	 * t​e​x​t
+	 */
+	board_type_text: string
+	/**
+	 * i​m​a​g​e
+	 */
+	board_type_image: string
+	/**
+	 * a​u​d​i​o
+	 */
+	board_type_audio: string
+	/**
+	 * v​i​d​e​o
+	 */
+	board_type_video: string
+	/**
+	 * p​d​f
+	 */
+	board_type_pdf: string
 }
 
 export type TranslationFunctions = {
@@ -2895,6 +3011,122 @@ export type TranslationFunctions = {
 	 * No chats on this board.
 	 */
 	board_chat_empty: () => LocalizedString
+	/**
+	 * Download
+	 */
+	board_download: () => LocalizedString
+	/**
+	 * Preview
+	 */
+	board_preview: () => LocalizedString
+	/**
+	 * Preview is not available for this file.
+	 */
+	board_preview_unavailable: () => LocalizedString
+	/**
+	 * Choose a link target
+	 */
+	board_link_picker: () => LocalizedString
+	/**
+	 * Search
+	 */
+	board_link_search: () => LocalizedString
+	/**
+	 * Back
+	 */
+	board_link_back: () => LocalizedString
+	/**
+	 * Nothing to link in this section.
+	 */
+	board_link_empty: () => LocalizedString
+	/**
+	 * Link this
+	 */
+	board_link_here: () => LocalizedString
+	/**
+	 * Title
+	 */
+	board_meta_title: () => LocalizedString
+	/**
+	 * Description
+	 */
+	board_meta_description: () => LocalizedString
+	/**
+	 * canvas
+	 */
+	board_type_canvas: () => LocalizedString
+	/**
+	 * document
+	 */
+	board_type_doc: () => LocalizedString
+	/**
+	 * chat
+	 */
+	board_type_chat: () => LocalizedString
+	/**
+	 * file
+	 */
+	board_type_file: () => LocalizedString
+	/**
+	 * span
+	 */
+	board_type_span: () => LocalizedString
+	/**
+	 * paragraph
+	 */
+	board_type_paragraph: () => LocalizedString
+	/**
+	 * heading
+	 */
+	board_type_heading: () => LocalizedString
+	/**
+	 * list
+	 */
+	board_type_list: () => LocalizedString
+	/**
+	 * rectangle
+	 */
+	board_type_rect: () => LocalizedString
+	/**
+	 * ellipse
+	 */
+	board_type_ellipse: () => LocalizedString
+	/**
+	 * diamond
+	 */
+	board_type_diamond: () => LocalizedString
+	/**
+	 * line
+	 */
+	board_type_line: () => LocalizedString
+	/**
+	 * arrow
+	 */
+	board_type_arrow: () => LocalizedString
+	/**
+	 * freehand
+	 */
+	board_type_freehand: () => LocalizedString
+	/**
+	 * text
+	 */
+	board_type_text: () => LocalizedString
+	/**
+	 * image
+	 */
+	board_type_image: () => LocalizedString
+	/**
+	 * audio
+	 */
+	board_type_audio: () => LocalizedString
+	/**
+	 * video
+	 */
+	board_type_video: () => LocalizedString
+	/**
+	 * pdf
+	 */
+	board_type_pdf: () => LocalizedString
 }
 
 export type Formatters = {}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { L } from '../translations'
   import { boardState } from './boardState.svelte'
   import BoardCanvas from './BoardCanvas.svelte'
@@ -10,6 +10,7 @@
   import BoardHistory from './BoardHistory.svelte'
   import { isLinked } from '../../../shared/kiwiboard/links'
   import BoardTitle from './BoardTitle.svelte'
+  import { runDotFlash } from './flash'
 
   let { compact = false, onBack }: { compact?: boolean; onBack?: () => void } = $props()
   let pane = $state<'history' | 'work'>('work')
@@ -21,6 +22,20 @@
 
   onMount(() => {
     void boardState.refreshList()
+  })
+
+  $effect(() => {
+    void boardState.workNonce
+    if (boardState.workNonce) pane = 'work'
+  })
+
+  $effect(() => {
+    const id = boardState.flashDotId
+    const nonce = boardState.flashNonce
+    if (!id || !nonce) return
+    untrack(() => {
+      void runDotFlash(id, nonce)
+    })
   })
 
   const add = (kind: 'canvas' | 'doc' | 'chat'): void => {
@@ -65,6 +80,7 @@
         <li>
           <button
             type="button"
+            data-dot-id={canvas.id}
             class:menu-active={pane === 'work' && boardState.selectedId === canvas.id}
             class:outline={boardState.board && isLinked(boardState.board, canvas.id)}
             class:outline-warning={boardState.board && isLinked(boardState.board, canvas.id)}
@@ -88,6 +104,7 @@
         <li>
           <button
             type="button"
+            data-dot-id={doc.id}
             class:menu-active={pane === 'work' && boardState.selectedId === doc.id}
             onclick={() => selectDot(doc.id)}
           >
@@ -126,6 +143,7 @@
         <li>
           <button
             type="button"
+            data-dot-id={chat.id}
             class:menu-active={pane === 'work' && boardState.selectedId === chat.id}
             onclick={() => selectDot(chat.id)}
           >

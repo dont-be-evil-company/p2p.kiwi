@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   findSnapTarget,
   fitLabel,
+  textBoxFromDrag,
   hitHandle,
   moveLinearEndpoint,
   nearestEdgePoint,
@@ -39,6 +40,8 @@ describe('canvasDraw helpers', () => {
     const fitted = fitLabel('Hello canvas', 60, 24, measure)
     expect(fitted.fontSize).toBeLessThan(42)
     expect(fitted.lines.join(' ').length).toBeGreaterThan(0)
+    const large = fitLabel('Hi', 240, 120, measure)
+    expect(large.fontSize).toBeGreaterThan(fitted.fontSize)
     const box = shapeBounds({
       shape: 'arrow',
       x: 40,
@@ -50,6 +53,21 @@ describe('canvasDraw helpers', () => {
       strokeWidth: 2,
     })
     expect(box).toEqual({ x: 20, y: 30, w: 20, h: 10 })
+  })
+
+  it('uses a readable default box for a text click and keeps a dragged box', () => {
+    expect(textBoxFromDrag({ x: 40, y: 40 }, { x: 42, y: 41 })).toEqual({
+      x: 40 - 90,
+      y: 40 - 28,
+      w: 180,
+      h: 56,
+    })
+    expect(textBoxFromDrag({ x: 10, y: 20 }, { x: 110, y: 80 })).toEqual({
+      x: 10,
+      y: 20,
+      w: 100,
+      h: 60,
+    })
   })
 
   it('resizes a box from a corner handle and hits that handle', () => {

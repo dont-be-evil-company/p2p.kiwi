@@ -78,6 +78,8 @@ tasks:
     silent: true
   build:app-shell:
     desc: Builds the app shell
+    aliases:
+      - build
     cmds:
       - pnpm run build
     silent: true

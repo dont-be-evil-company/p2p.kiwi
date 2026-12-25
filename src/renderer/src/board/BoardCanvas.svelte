@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { on } from 'svelte/events'
   import ColorPicker from 'svelte-awesome-color-picker'
   import { L } from '../translations'
@@ -26,6 +26,7 @@
     scaleFreehand,
     shapeBounds,
     shapeHandles,
+    textBoxFromDrag,
     shapeSnapPoints,
     translateShape,
     type DrawableShape,
@@ -69,6 +70,8 @@
   let moveDx = $state(0)
   let moveDy = $state(0)
   let selectedShape = $state<string | null>(null)
+  let flashShapeId = $state<string | null>(null)
+  let flashPulse = $state(0)
   let canvasEl: HTMLCanvasElement | undefined = $state()
   let stroke = $state('#f4f4f5')
   let fill = $state('transparent')
@@ -221,12 +224,13 @@
         strokeWidth: 2,
       }
     }
+    const box = kind === 'text' ? textBoxFromDrag(start, current) : null
     return {
       shape: kind,
-      x: Math.min(start.x, current.x),
-      y: Math.min(start.y, current.y),
-      w: Math.max(8, Math.abs(current.x - start.x)),
-      h: Math.max(8, Math.abs(current.y - start.y)),
+      x: box?.x ?? Math.min(start.x, current.x),
+      y: box?.y ?? Math.min(start.y, current.y),
+      w: box?.w ?? Math.max(8, Math.abs(current.x - start.x)),
+      h: box?.h ?? Math.max(8, Math.abs(current.y - start.y)),
       text: kind === 'text' ? '' : undefined,
       points: kind === 'freehand' ? draftPoints : undefined,
       stroke,
@@ -369,6 +373,16 @@
         ctx.strokeStyle = themeColor('--color-primary', '#6ea8fe')
         ctx.strokeRect(box.x - 4, box.y - 4, box.w + 8, box.h + 8)
       }
+      if (flashShapeId === shape.id) {
+        const box = shapeBounds(drawn)
+        const pulse = 6 + Math.sin(flashPulse) * 4
+        ctx.save()
+        ctx.strokeStyle = '#f5c542'
+        ctx.lineWidth = 3
+        ctx.globalAlpha = 0.55 + Math.sin(flashPulse) * 0.35
+        ctx.strokeRect(box.x - pulse, box.y - pulse, box.w + pulse * 2, box.h + pulse * 2)
+        ctx.restore()
+      }
       if (selectedShape === shape.id && tool === 'select' && !editingId) {
         drawHandles(ctx, drawn)
       }
@@ -416,7 +430,60 @@
     void resizing
     void hoverHandle
     void remotePointers
+    void flashShapeId
+    void flashPulse
     draw()
+  })
+
+  $effect(() => {
+    const id = boardState.selectedDotId
+    untrack(() => {
+      const dot = id && boardState.board ? boardState.board.dots[id] : null
+      if (dot?.kind === 'shape' && dot.canvasId === canvasId) selectedShape = dot.id
+    })
+  })
+
+  let handledFlashNonce = 0
+
+  $effect(() => {
+    const nonce = boardState.flashNonce
+    const id = boardState.flashDotId
+    const el = canvasEl
+    if (!id || !nonce || nonce === handledFlashNonce || !el) {
+      if (!id) flashShapeId = null
+      return () => {}
+    }
+    return untrack(() => {
+      const dot = boardState.board?.dots[id]
+      if (dot?.kind !== 'shape' || dot.canvasId !== canvasId) {
+        flashShapeId = null
+        return () => {}
+      }
+      handledFlashNonce = nonce
+      selectedShape = dot.id
+      const box = shapeBounds(dot)
+      panX = el.width / 2 - (box.x + box.w / 2) * zoom
+      panY = el.height / 2 - (box.y + box.h / 2) * zoom
+      flashShapeId = dot.id
+      const started = performance.now()
+      let frame = 0
+      let timeout = 0
+      const finish = (): void => {
+        flashShapeId = null
+        if (boardState.flashNonce === nonce) boardState.clearFlash()
+      }
+      const tick = (now: number): void => {
+        flashPulse = (now - started) / 80
+        if (now - started < 800) frame = requestAnimationFrame(tick)
+        else finish()
+      }
+      frame = requestAnimationFrame(tick)
+      timeout = window.setTimeout(finish, 800)
+      return () => {
+        cancelAnimationFrame(frame)
+        window.clearTimeout(timeout)
+      }
+    })
   })
 
   const refreshRemotePointers = (): void => {
@@ -581,6 +648,8 @@
       canvasId,
       shape: { id: shape.id, text },
     })
+    selectedShape = shape.id
+    boardState.selectedDotId = shape.id
     canvasEl?.focus()
   }
 
@@ -872,7 +941,7 @@
   })
 </script>
 
-<div class="board-canvas">
+<div class="board-canvas" data-dot-id={canvasId}>
   <div class="flex flex-wrap items-center gap-2 border-b border-base-300 bg-base-100 p-2">
     <div class="join">
       {#each tools as item (item.id)}
