@@ -16,6 +16,7 @@ LINUX_FILES=(
   "dist/${BIN_NAME}_x86_64.flatpak"
   "dist/latest-linux.yml"
   "dist/${BIN_NAME}_x86_64.pkg.tar.zst"
+  "dist/${BIN_NAME}_x86_64.pkg.tar.zst.sig"
 )
 
 LINUX_ARM64_FILES=(
@@ -24,6 +25,7 @@ LINUX_ARM64_FILES=(
   "dist/${BIN_NAME}_aarch64.flatpak"
   "dist/latest-linux-arm64.yml"
   "dist/${BIN_NAME}_aarch64.pkg.tar.zst"
+  "dist/${BIN_NAME}_aarch64.pkg.tar.zst.sig"
 )
 
 WINDOWS_FILES=(
@@ -39,7 +41,10 @@ MACOS_FILES=(
   "dist/latest-mac.yml"
 )
 
+ARCH_KEY_FILE="dist/${BIN_NAME}-arch-signing-key.asc"
+
 ALL_FILES=(
+  "$ARCH_KEY_FILE"
   "${LINUX_FILES[@]}"
   "${LINUX_ARM64_FILES[@]}"
   "${WINDOWS_FILES[@]}"
@@ -80,10 +85,10 @@ set_files_based_on_platform() {
       FILES=("${ALL_FILES[@]}")
       ;;
     linux)
-      FILES=("${LINUX_FILES[@]}")
+      FILES=("${LINUX_FILES[@]}" "$ARCH_KEY_FILE")
       ;;
     linux-arm64)
-      FILES=("${LINUX_ARM64_FILES[@]}")
+      FILES=("${LINUX_ARM64_FILES[@]}" "$ARCH_KEY_FILE")
       ;;
     windows)
       FILES=("${WINDOWS_FILES[@]}")

@@ -34,6 +34,53 @@ That is not a signaling server for chat or media keys.
 Head over to [p2p.kiwi/install](https://p2p.kiwi/install)
 to download the latest version for your platform.
 
+### Arch Linux: signed release packages
+
+Signed releases include a detached `.pkg.tar.zst.sig` signature for each Arch
+package and the public key `p2p-kiwi-arch-signing-key.asc`. Before first use,
+obtain the maintainer’s full signing-key fingerprint through a trusted channel,
+download the public key from the release, and compare its fingerprint:
+
+```sh
+gpg --show-keys --with-fingerprint p2p-kiwi-arch-signing-key.asc
+```
+
+Only after verifying the fingerprint, add and locally trust the key in pacman:
+
+```sh
+sudo pacman-key --add p2p-kiwi-arch-signing-key.asc
+sudo pacman-key --lsign-key '<verified-primary-fingerprint>'
+```
+
+Then install directly (replace `<version>` with a signed release version):
+
+```sh
+sudo pacman -U "https://github.com/dont-be-evil-company/p2p.kiwi/releases/download/v<version>/p2p-kiwi_$(uname -m).pkg.tar.zst"
+```
+
+Keep signature verification enabled (`RemoteFileSigLevel = Required` in
+`/etc/pacman.conf`); pacman retrieves the adjacent `.sig` automatically.
+
+#### Maintainer: release signing setup
+
+Configure the following GitHub Actions settings before publishing a release:
+
+- Secret `ARCH_SIGNING_PRIVATE_KEY`: ASCII-armored, passphrase-protected
+  OpenPGP private signing key or exported signing subkey.
+- Secret `ARCH_SIGNING_PASSPHRASE`: its passphrase.
+- Repository variable `ARCH_SIGNING_FINGERPRINT`: full 40-hex primary key
+  fingerprint. Publish this fingerprint through a trusted channel.
+
+Use a dedicated release signing key, keep the primary/recovery material offline,
+and never commit private keys or passphrases. For example, export only the
+secret subkeys with `gpg --armor --export-secret-subkeys <fingerprint>` and
+store that output directly in the Actions secret. Do not copy it into chat.
+
+CI signs the final archives, verifies each against the pinned public key, and
+fails before publishing if signing or verification fails. For manual Linux
+releases, run `bash scripts/ci-sign-arch.sh x86_64` (or `aarch64`) after building
+the package, supplying the same signing settings securely via the environment.
+
 ## `E2EE` (End-to-End Encryption)
 
 > [!WARNING]

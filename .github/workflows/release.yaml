@@ -267,13 +267,22 @@ jobs:
               fi
               su -p builder -c "./scripts/build-arch.sh --appimage dist/p2p-kiwi_x86_64.AppImage"
               su -p builder -c "./scripts/build-arch.sh --appimage dist/p2p-kiwi_arm64.AppImage"'
+      - name: Sign and verify Arch packages
+        env:
+          ARCH_SIGNING_PRIVATE_KEY: ${{ secrets.ARCH_SIGNING_PRIVATE_KEY }}
+          ARCH_SIGNING_PASSPHRASE: ${{ secrets.ARCH_SIGNING_PASSPHRASE }}
+          ARCH_SIGNING_FINGERPRINT: ${{ vars.ARCH_SIGNING_FINGERPRINT }}
+        run: bash scripts/ci-sign-arch.sh
       - name: Upload Arch artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: arch
           path: |
             dist/p2p-kiwi_x86_64.pkg.tar.zst
+            dist/p2p-kiwi_x86_64.pkg.tar.zst.sig
             dist/p2p-kiwi_aarch64.pkg.tar.zst
+            dist/p2p-kiwi_aarch64.pkg.tar.zst.sig
+            dist/p2p-kiwi-arch-signing-key.asc
           if-no-files-found: error
   publish-release:
     name: Publish GitHub Release
