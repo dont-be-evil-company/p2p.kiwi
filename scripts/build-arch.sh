@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 PKGNAME="p2p-kiwi"
+ARCH_LICENSE="LicenseRef-DBECL-1.0"
 BIN_NAME="p2p-kiwi"
 PKGREL="${PKGREL:-1}"
 PKGDEST="${PKGDEST:-$ROOT/dist}"
@@ -154,7 +155,7 @@ pkgrel=${PKGREL}
 pkgdesc='$(quote_single "$pkgdesc")'
 arch=('${arch}')
 url='$(quote_single "$url")'
-license=('MIT')
+license=('${ARCH_LICENSE}')
 depends=(
   'alsa-lib'
   'at-spi2-core'
@@ -256,6 +257,7 @@ fi
 need_cmd bsdtar "Install libarchive (pacman -S libarchive)"
 need_cmd makepkg "Install base-devel (pacman -S --needed base-devel)"
 need_cmd sha256sum
+need_cmd cmp
 need_cmd jq "Install jq (pacman -S jq)"
 
 if [[ "$(id -u)" -eq 0 ]]; then
@@ -285,6 +287,12 @@ pkgver="$(sanitize_pkgver "$app_version")"
 pkgdesc="$(jq -r .description package.json)"
 url="$(jq -r .homepage package.json)"
 maintainer="$(jq -r '"\(.author.name) <\(.author.email)>"' package.json)"
+
+# Keep the custom Arch SPDX identifier aligned with the application license.
+if [[ "$(jq -r .license package.json)" != "${ARCH_LICENSE#LicenseRef-}" ]]; then
+  echo "Error: package.json license does not match $ARCH_LICENSE" >&2
+  exit 1
+fi
 
 mkdir -p "$WORKDIR" "$PKGDEST"
 rm -rf "${WORKDIR:?}/"*
@@ -347,6 +355,17 @@ mapfile -t artifacts < <(
 if [[ ${#artifacts[@]} -eq 0 || ! -f ${artifacts[0]} ]]; then
   echo "Error: makepkg finished but no package was found in $PKGDEST" >&2
   printf '  %s\n' "${artifacts[@]}" >&2
+  exit 1
+fi
+
+# Validate the actual archive before exposing it as a release artifact.
+pkginfo="$(bsdtar -xOf "${artifacts[0]}" .PKGINFO)"
+if [[ "$(grep '^license = ' <<< "$pkginfo")" != "license = $ARCH_LICENSE" ]]; then
+  echo "Error: generated package license metadata does not match $ARCH_LICENSE" >&2
+  exit 1
+fi
+if ! bsdtar -xOf "${artifacts[0]}" "usr/share/licenses/$PKGNAME/LICENSE" | cmp -s "$ROOT/LICENSE" -; then
+  echo "Error: installed package license does not match the repository LICENSE" >&2
   exit 1
 fi
 

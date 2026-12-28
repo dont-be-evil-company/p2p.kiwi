@@ -7,6 +7,20 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 
+	// Supplied at website build time after checking the released public key and assets.
+	const archSigningFingerprint = (
+		import.meta.env.VITE_ARCH_SIGNING_FINGERPRINT ?? ''
+	).toUpperCase();
+	const archSignedReleaseTag = import.meta.env.VITE_ARCH_SIGNED_RELEASE_TAG ?? '';
+	const archReleaseBase =
+		/^[0-9A-F]{40}$/.test(archSigningFingerprint) && /^v\d+\.\d+\.\d+$/.test(archSignedReleaseTag)
+			? `https://github.com/dont-be-evil-company/p2p.kiwi/releases/download/${archSignedReleaseTag}`
+			: '';
+	const archKeyDownload = `curl --fail --location --output p2p-kiwi-arch-signing-key.asc ${archReleaseBase}/p2p-kiwi-arch-signing-key.asc\ngpg --show-keys --with-fingerprint p2p-kiwi-arch-signing-key.asc`;
+	const archKeyTrust = `sudo pacman-key --add p2p-kiwi-arch-signing-key.asc\nsudo pacman-key --lsign-key ${archSigningFingerprint}`;
+	const archInstallCommand = (arch: string) =>
+		`sudo pacman -U ${archReleaseBase}/p2p-kiwi_${arch}.pkg.tar.zst`;
+
 	const installSystems = [
 		{
 			name: 'Linux',
@@ -296,23 +310,61 @@
 				</p>
 			</div>
 			<div class={installSystem === 'archlinux' ? '' : 'hidden'}>
-				<p class="mb-5">amd64:</p>
-				<div class="mb-5 text-left">
-					<CodeBlock
-						lang="sh"
-						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi_x86_64.pkg.tar.zst`}
-					/>
-				</div>
-				<p class="mb-5">arm64:</p>
-				<div class="mb-5 text-left">
-					<CodeBlock
-						lang="sh"
-						code={`sudo pacman -U https://github.com/dont-be-evil-company/p2p.kiwi/releases/latest/download/p2p-kiwi_aarch64.pkg.tar.zst`}
-					/>
-				</div>
+				{#if archReleaseBase}
+					<h2 class="mb-3 text-xl font-bold">First install: trust the signing key</h2>
+					<p class="mb-3 text-left">
+						Download the <a
+							class="link link-info link-external"
+							href={`${archReleaseBase}/p2p-kiwi-arch-signing-key.asc`}>release signing key</a
+						> and inspect its fingerprint:
+					</p>
+					<pre
+						class="border-base-300 bg-base-200 mb-5 overflow-x-auto rounded border p-4 text-left text-sm"><code
+							>{archKeyDownload}</code
+						></pre>
+					<p class="mb-2 text-left">Expected full primary fingerprint:</p>
+					<p class="mb-5 text-left"><code class="break-all">{archSigningFingerprint}</code></p>
+					<p class="mb-3 text-left">
+						Only proceed if the downloaded file contains exactly one primary key and its full
+						fingerprint matches the value above. Add it to the pacman keyring and trust it locally:
+					</p>
+					<pre
+						class="border-base-300 bg-base-200 mb-5 overflow-x-auto rounded border p-4 text-left text-sm"><code
+							>{archKeyTrust}</code
+						></pre>
+					<p class="mb-5 text-left">
+						Keep signature verification enabled. Set <code>RemoteFileSigLevel = Required</code>
+						in the <code>[options]</code> section of <code>/etc/pacman.conf</code> if not already required.
+						This one-time setup is not needed for subsequent installs with the same signing key.
+					</p>
+					<h2 class="mb-3 text-xl font-bold">Install signed release {archSignedReleaseTag}</h2>
+					<p class="mb-5">amd64:</p>
+					<pre
+						class="border-base-300 bg-base-200 mb-5 overflow-x-auto rounded border p-4 text-left text-sm"><code
+							>{archInstallCommand('x86_64')}</code
+						></pre>
+					<p class="mb-5">arm64:</p>
+					<pre
+						class="border-base-300 bg-base-200 mb-5 overflow-x-auto rounded border p-4 text-left text-sm"><code
+							>{archInstallCommand('aarch64')}</code
+						></pre>
+				{:else}
+					<div role="alert" class="alert alert-warning mb-5">
+						<span class="fa fa-exclamation-triangle mr-2"></span>
+						<span>
+							No signed Arch release has been verified for this website build yet. Check the
+							<a class="link" href="https://github.com/dont-be-evil-company/p2p.kiwi/releases"
+								>releases page</a
+							> and do not disable signature verification.
+						</span>
+					</div>
+				{/if}
 				<div role="alert" class="alert alert-info mb-5">
 					<span class="fa-solid fa-circle-info mr-2"></span>
-					<span>This package installs the udev rules for remote control and updates itself.</span>
+					<span>
+						This package installs the udev rules for remote control. The signature verifies the Arch
+						package itself; in-app updates replace a separate user-local AppImage.
+					</span>
 				</div>
 				<p>
 					The separate <a

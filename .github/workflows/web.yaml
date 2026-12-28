@@ -44,6 +44,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node ./scripts/sync-update-manifests.mjs
 
+      - name: Verify Arch install information
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH_SIGNING_FINGERPRINT: ${{ vars.ARCH_SIGNING_FINGERPRINT }}
+        run: bash scripts/sync-arch-install.sh
       - name: Build website
         working-directory: web
         run: pnpm build
