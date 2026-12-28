@@ -38,8 +38,10 @@ to download the latest version for your platform.
 
 Signed releases include a detached `.pkg.tar.zst.sig` signature for each Arch
 package and the public key `p2p-kiwi-arch-signing-key.asc`. Before first use,
-obtain the maintainer’s full signing-key fingerprint through a trusted channel,
-download the public key from the release, and compare its fingerprint:
+obtain the maintainer’s full signing-key fingerprint from the
+[official Arch install page](https://p2p.kiwi/install?type=archlinux) or another
+trusted channel, download the public key from the release, and compare its
+fingerprint:
 
 ```sh
 gpg --show-keys --with-fingerprint p2p-kiwi-arch-signing-key.asc
@@ -69,7 +71,9 @@ Configure the following GitHub Actions settings before publishing a release:
   OpenPGP private signing key or exported signing subkey.
 - Secret `ARCH_SIGNING_PASSPHRASE`: its passphrase.
 - Repository variable `ARCH_SIGNING_FINGERPRINT`: full 40-hex primary key
-  fingerprint. Publish this fingerprint through a trusted channel.
+  fingerprint. The website build checks the release key against this value
+  and publishes the fingerprint and version-specific install commands only
+  when the matching key and both package/signature pairs are present.
 
 Use a dedicated release signing key, keep the primary/recovery material offline,
 and never commit private keys or passphrases. For example, export only the
